@@ -8,6 +8,8 @@
     "start": "node src/main.js",
     "prod": "node src/main.js",
     "test": "node --test",
+    "migrate:sites": "node scripts/migrate-sites.js",
+    "migrate:mentor-sites": "node scripts/migrate-mentor-attendance-sites.js",
     "migrate:qr:r2": "node scripts/migrate-qr-to-r2.js",
     "migrate:qr:r2:dry": "node scripts/migrate-qr-to-r2.js --dry-run"
   },

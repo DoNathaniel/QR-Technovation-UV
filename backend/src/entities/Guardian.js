@@ -40,6 +40,7 @@ const GuardianSchema = new EntitySchema({
     seasonID: {
       type: 'int',
     },
+    siteID: { type: 'int', nullable: true },
     createdAt: {
       type: 'timestamp',
       createDate: true,
@@ -50,6 +51,7 @@ const GuardianSchema = new EntitySchema({
     },
   },
   relations: {
+    site: { type: 'many-to-one', target: 'Site', joinColumn: { name: 'siteID', foreignKeyConstraintName: 'FK_guardians_site' }, nullable: true, onDelete: 'RESTRICT' },
     estudiantes: {
       type: 'one-to-many',
       target: 'Student',

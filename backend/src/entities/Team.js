@@ -23,6 +23,7 @@ const TeamSchema = new EntitySchema({
     seasonID: {
       type: 'int',
     },
+    siteID: { type: 'int', nullable: true },
     ods: {
       type: 'enum',
       enum: [
@@ -43,6 +44,7 @@ const TeamSchema = new EntitySchema({
     },
   },
   relations: {
+    site: { type: 'many-to-one', target: 'Site', joinColumn: { name: 'siteID', foreignKeyConstraintName: 'FK_teams_site' }, nullable: true, onDelete: 'RESTRICT' },
     season: {
       type: 'many-to-one',
       target: 'Season',

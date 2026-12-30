@@ -43,6 +43,7 @@ const StudentSchema = new EntitySchema({
     seasonID: {
       type: 'int',
     },
+    siteID: { type: 'int', nullable: true },
     retiradoPrograma: {
       type: 'boolean',
       default: false,
@@ -87,6 +88,7 @@ const StudentSchema = new EntitySchema({
     },
   },
   relations: {
+    site: { type: 'many-to-one', target: 'Site', joinColumn: { name: 'siteID', foreignKeyConstraintName: 'FK_students_site' }, nullable: true, onDelete: 'RESTRICT' },
     season: {
       type: 'many-to-one',
       target: 'Season',

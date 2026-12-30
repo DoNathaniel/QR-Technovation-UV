@@ -2,6 +2,9 @@
 const { DataSource } = require('typeorm');
 const UserSchema = require('../entities/User');
 const SeasonSchema = require('../entities/Season');
+const SiteSchema = require('../entities/Site');
+const SeasonSiteSchema = require('../entities/SeasonSite');
+const UserSiteSchema = require('../entities/UserSite');
 const SeasonDateSchema = require('../entities/SeasonDate');
 const GuardianSchema = require('../entities/Guardian');
 const StudentSchema = require('../entities/Student');
@@ -27,7 +30,7 @@ const AppDataSource = new DataSource({
   database: process.env.DB_NAME || 'asistencia_db',
   synchronize: true,
   logging: false,
-  entities: [UserSchema, SeasonSchema, SeasonDateSchema, GuardianSchema, StudentSchema, AttendanceSchema, TeamSchema, TeamMentorSchema, TeamStudentSchema, SensitiveDataMigrationLogSchema, MentorAttendanceSchema, AuditMailSchema, NotificationPreferenceSchema, MaintenanceStateSchema, TeamChecklistSchema, TeamChecklistRunSchema, TeamChecklistRunItemSchema],
+  entities: [UserSchema, SeasonSchema, SiteSchema, SeasonSiteSchema, UserSiteSchema, SeasonDateSchema, GuardianSchema, StudentSchema, AttendanceSchema, TeamSchema, TeamMentorSchema, TeamStudentSchema, SensitiveDataMigrationLogSchema, MentorAttendanceSchema, AuditMailSchema, NotificationPreferenceSchema, MaintenanceStateSchema, TeamChecklistSchema, TeamChecklistRunSchema, TeamChecklistRunItemSchema],
   migrations: [],
   subscribers: [],
 });

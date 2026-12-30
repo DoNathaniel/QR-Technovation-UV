@@ -10,6 +10,7 @@ const MentorAttendanceSchema = new EntitySchema({
     fecha: { type: 'date' },
     hora: { type: 'time' },
     seasonID: { type: 'int' },
+    siteID: { type: 'int', nullable: true },
     seasonDateID: { type: 'int', nullable: true },
     esFechaPlanificada: { type: 'boolean', default: false },
     mentorID: { type: 'int' },
@@ -19,6 +20,7 @@ const MentorAttendanceSchema = new EntitySchema({
     createdAt: { type: 'timestamp', createDate: true },
   },
   relations: {
+    site: { type: 'many-to-one', target: 'Site', joinColumn: { name: 'siteID', foreignKeyConstraintName: 'FK_mentor_attendance_site' }, nullable: true, onDelete: 'RESTRICT' },
     mentor: {
       type: 'many-to-one', target: 'User', joinColumn: { name: 'mentorID' }, onDelete: 'CASCADE',
     },
