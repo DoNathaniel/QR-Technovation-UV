@@ -11,6 +11,7 @@
     "migrate:sites": "node scripts/migrate-sites.js",
     "migrate:mentor-sites": "node scripts/migrate-mentor-attendance-sites.js",
     "migrate:mail-sites": "node scripts/migrate-mail-audit-sites.js",
+    "migrate:bulk-qr": "node scripts/migrate-bulk-qr.js",
     "migrate:qr:r2": "node scripts/migrate-qr-to-r2.js",
     "migrate:qr:r2:dry": "node scripts/migrate-qr-to-r2.js --dry-run"
   },

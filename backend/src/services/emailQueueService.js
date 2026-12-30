@@ -10,6 +10,7 @@ const STALE_PROCESSING_MS = 10 * 60 * 1000;
 const RETRY_DELAYS_MS = [60_000, 5 * 60_000, 30 * 60_000];
 
 let workerTimer = null;
+let workerActive = false;
 let isProcessing = false;
 
 const repository = () => AppDataSource.getRepository(AuditMailSchema);
@@ -141,11 +142,18 @@ async function processEmailQueue({ batchSize = DEFAULT_BATCH_SIZE } = {}) {
   if (isProcessing || !AppDataSource.isInitialized) return { processed: 0, skipped: true };
   isProcessing = true;
   let processed = 0;
+  const lock = AppDataSource.createQueryRunner();
+  let acquired = false;
   try {
+    await lock.connect();
+    const [row] = await lock.query("SELECT GET_LOCK('technovation_email_delivery', 0) AS acquired");
+    acquired = Number(row?.acquired) === 1;
+    if (!acquired) return { processed: 0, skipped: true };
     await recoverStaleJobs();
     while (processed < batchSize) {
       const job = await claimNextJob();
       if (!job) break;
+      const startedAt = Date.now();
       try {
         const response = await deliverEmail({
           to: job.recipientEmail,
@@ -156,26 +164,39 @@ async function processEmailQueue({ batchSize = DEFAULT_BATCH_SIZE } = {}) {
       } catch (error) {
         console.error(`[Email queue] Error enviando correo ${job.ID}:`, error.message);
         await markJobFailed(job, error);
+      } finally {
+        // Keep the shared lock across bulk attempts, including batch boundaries.
+        if (job.idempotencyKey?.startsWith('bulkqr:')) {
+          const remaining = 1000 - (Date.now() - startedAt);
+          if (remaining > 0) await new Promise(resolve => setTimeout(resolve, remaining));
+        }
       }
       processed += 1;
     }
     return { processed, skipped: false };
   } finally {
-    isProcessing = false;
+    try { if (acquired) await lock.query("SELECT RELEASE_LOCK('technovation_email_delivery')"); }
+    finally { try { await lock.release(); } finally { isProcessing = false; } }
   }
 }
 
 function startEmailQueueWorker({ intervalMs = Number(process.env.EMAIL_QUEUE_INTERVAL_MS) || DEFAULT_INTERVAL_MS, batchSize = Number(process.env.EMAIL_QUEUE_BATCH_SIZE) || DEFAULT_BATCH_SIZE } = {}) {
-  if (workerTimer) return workerTimer;
-  const run = () => processEmailQueue({ batchSize }).catch((error) => console.error('[Email queue] Worker error:', error.message));
+  if (workerActive) return workerTimer;
+  workerActive = true;
+  const run = async () => {
+    let processed = 0;
+    try { ({ processed } = await processEmailQueue({ batchSize })); }
+    catch (error) { console.error('[Email queue] Worker error:', error.message); }
+    if (workerActive) workerTimer = setTimeout(run, processed ? 0 : intervalMs);
+  };
   run();
-  workerTimer = setInterval(run, intervalMs);
   console.log(`[Email queue] Worker iniciado (cada ${intervalMs} ms, lote ${batchSize})`);
   return workerTimer;
 }
 
 function stopEmailQueueWorker() {
-  if (workerTimer) clearInterval(workerTimer);
+  workerActive = false;
+  if (workerTimer) clearTimeout(workerTimer);
   workerTimer = null;
 }
 

@@ -15,6 +15,8 @@ const TeamStudentSchema = require("../entities/TeamStudent");
 const SensitiveDataMigrationLogSchema = require('../entities/SensitiveDataMigrationLog');
 const MentorAttendanceSchema = require('../entities/MentorAttendance');
 const AuditMailSchema = require('../entities/AuditMail');
+const BulkQrRunSchema = require('../entities/BulkQrRun');
+const BulkQrItemSchema = require('../entities/BulkQrItem');
 const NotificationPreferenceSchema = require('../entities/NotificationPreference');
 const MaintenanceStateSchema = require('../entities/MaintenanceState');
 const TeamChecklistSchema = require('../entities/TeamChecklist');
@@ -30,7 +32,7 @@ const AppDataSource = new DataSource({
   database: process.env.DB_NAME || 'asistencia_db',
   synchronize: true,
   logging: false,
-  entities: [UserSchema, SeasonSchema, SiteSchema, SeasonSiteSchema, UserSiteSchema, SeasonDateSchema, GuardianSchema, StudentSchema, AttendanceSchema, TeamSchema, TeamMentorSchema, TeamStudentSchema, SensitiveDataMigrationLogSchema, MentorAttendanceSchema, AuditMailSchema, NotificationPreferenceSchema, MaintenanceStateSchema, TeamChecklistSchema, TeamChecklistRunSchema, TeamChecklistRunItemSchema],
+  entities: [UserSchema, SeasonSchema, SiteSchema, SeasonSiteSchema, UserSiteSchema, SeasonDateSchema, GuardianSchema, StudentSchema, AttendanceSchema, TeamSchema, TeamMentorSchema, TeamStudentSchema, SensitiveDataMigrationLogSchema, MentorAttendanceSchema, AuditMailSchema, BulkQrRunSchema, BulkQrItemSchema, NotificationPreferenceSchema, MaintenanceStateSchema, TeamChecklistSchema, TeamChecklistRunSchema, TeamChecklistRunItemSchema],
   migrations: [],
   subscribers: [],
 });

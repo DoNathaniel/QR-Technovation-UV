@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import api from '../services/api';
 import { colors } from '../config';
 import { toast } from '../App';
+import { useAuth } from '../context/AuthContext';
+import BulkQrPanel from '../components/BulkQrPanel';
 
 interface Student {
   ID: number;
@@ -38,6 +40,7 @@ function validateRUT(rut: string): boolean {
 
 export default function StudentsPage() {
   const navigate = useNavigate();
+  const { user } = useAuth();
   const [students, setStudents] = useState<Student[]>([]);
   const [guardians, setGuardians] = useState<Guardian[]>([]);
   const [loading, setLoading] = useState(true);
@@ -276,6 +279,7 @@ export default function StudentsPage() {
       </div>
 
       <div className="flex flex-wrap gap-2 items-center">
+        {user && ['admin', 'superadmin'].includes(user.rol) && <BulkQrPanel studentIDs={students.map(student => student.ID)} />}
         <select
           value={filterCategoria}
           onChange={(e) => setFilterCategoria(e.target.value)}

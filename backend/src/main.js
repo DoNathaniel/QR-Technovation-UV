@@ -12,6 +12,7 @@ const { startChecklistRunWorker, stopChecklistRunWorker } = require('./services/
 const { maintenanceGate } = require('./middleware');
 const { installSocketAccess } = require('./utils/socketAccess');
 const { createSiteSafetyGate } = require('./utils/siteSafetyGate');
+const { startBulkQrWorker, stopBulkQrWorker } = require('./services/bulkQrService');
 
 // ROUTES
 const authRoutes = require('./routes/auth');
@@ -21,6 +22,7 @@ const seasonDatesRoutes = require('./routes/seasonDates');
 const userRoutes = require('./routes/users');
 const guardianRoutes = require('./routes/guardians');
 const studentRoutes = require('./routes/students');
+const bulkQrRoutes = require('./routes/bulkQr');
 const attendanceRoutes = require('./routes/attendance');
 const teamsRoutes = require('./routes/teams');
 const sensitiveDataAdminRoutes = require('./routes/sensitiveDataAdmin');
@@ -75,6 +77,7 @@ app.use('/api/seasons', seasonDatesRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/guardians', guardianRoutes);
 app.use('/api/students', studentRoutes);
+app.use('/api/bulk-qr', bulkQrRoutes);
 app.use('/api/attendance', attendanceRoutes);
 app.use('/api/teams', teamsRoutes);
 app.use('/api/checklists', teamChecklistsRoutes);
@@ -93,6 +96,7 @@ AppDataSource.initialize()
   .then(() => {
     console.log('Database connected');
     startEmailQueueWorker();
+    startBulkQrWorker();
     startChecklistRunWorker();
 
     httpServer.listen(PORT, HOST, () => {
@@ -106,6 +110,7 @@ AppDataSource.initialize()
 
 function shutdown() {
   stopEmailQueueWorker();
+  stopBulkQrWorker();
   stopChecklistRunWorker();
   httpServer.close(() => AppDataSource.destroy().finally(() => process.exit(0)));
 }

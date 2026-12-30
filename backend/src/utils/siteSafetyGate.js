@@ -28,7 +28,7 @@ function createSiteSafetyGate(dataSource) {
       req.authenticatedUser = { id: currentUser.ID, rol: currentUser.rol, temporadas: normalizeSeasonIds(currentUser.temporadas) };
       const codes = visibleSiteCodes(assigned.map(item => item.site).filter(Boolean), selected.siteID, currentUser.rol);
       const seasonRead = req.method === 'GET' && /^\/seasons\/[^/]+\/(?:dates|learning-path)$/.test(req.path);
-      const scopedRoute = /^\/(?:students|teams|guardians|attendance|users|mentor-attendance|checklists)(?:\/|$)/.test(req.path) || /^\/admin\/(?:student-import|mail-audit)(?:\/|$)/.test(req.path) || seasonRead;
+      const scopedRoute = /^\/(?:students|teams|guardians|attendance|users|mentor-attendance|checklists|bulk-qr)(?:\/|$)/.test(req.path) || /^\/admin\/(?:student-import|mail-audit)(?:\/|$)/.test(req.path) || seasonRead;
       if (selected.site.code !== 'casa_central' && !scopedRoute) return res.status(503).json({ message: 'El acceso a los datos de esta sede aún se está preparando.' });
       if (/^\/admin\/sensitive-data(?:\/|$)/.test(req.path) && codes.length !== 2) return res.status(403).json({ message: 'Esta operación global requiere acceso a ambas sedes.' });
       if (scopedRoute) {
