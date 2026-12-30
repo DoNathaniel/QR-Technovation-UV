@@ -48,6 +48,7 @@ async function main() {
     app.use('/api/mentor-attendance', require('../src/routes/mentorAttendance'));
     app.use('/api/users', require('../src/routes/users'));
     app.use('/api/admin/mail-audit', require('../src/routes/mailAudit'));
+    app.use('/api/checklists', require('../src/routes/teamChecklists'));
     server = await new Promise(resolve => { const instance = app.listen(0, '127.0.0.1', () => resolve(instance)); });
     const base = `http://127.0.0.1:${server.address().port}/api`;
     const token = jwt.sign({ id: user.ID, rol: 'admin', temporadas: [student.seasonID] }, process.env.JWT_SECRET || 'secret_key');
@@ -112,6 +113,7 @@ async function main() {
     const [migratedUnknown] = await runner.query('SELECT siteID FROM audit_mail WHERE ID=?', [auditUnknown.insertId]);
     assert.equal(migratedMail.siteID, sf.ID);
     assert.equal(migratedUnknown.siteID, central.ID);
+    const newUnknown = await runner.query('INSERT INTO audit_mail (recipientEmail,subject,htmlBody,category,status,siteID) VALUES (?,?,?,?,?,NULL)', ['test-unknown@example.invalid', 'Prueba sin sede', 'prueba', 'prueba_unknown', 'sent']);
     await runner.query('INSERT INTO user_sites (userID,siteID) VALUES (?,?)', [user.ID, central.ID]);
     const centralView = await fetch(`${base}/students?seasonID=${student.seasonID}`, { headers: { ...headers, 'X-Site-ID': String(central.ID) } });
     assert.equal(centralView.status, 200);
@@ -126,7 +128,29 @@ async function main() {
     assert.equal((await centralAttendanceList.json()).length, 4);
     const sfView = await fetch(`${base}/students?seasonID=${student.seasonID}`, { headers });
     assert.ok((await sfView.json()).every(item => item.siteID === sf.ID));
-    console.log('Sedes: aislamiento, asistencia, equipos y auditoría verificados; Casa Central ve ambas sedes.');
+    await runner.query('UPDATE users SET rol=? WHERE ID=?', ['voluntario', user.ID]);
+    const volunteerCentral = await fetch(`${base}/students?seasonID=${student.seasonID}`, { headers: { ...headers, 'X-Site-ID': String(central.ID) } });
+    assert.equal(volunteerCentral.status, 200);
+    const volunteerRows = await volunteerCentral.json();
+    assert.ok(volunteerRows.some(item => item.ID === student.ID));
+    assert.ok(volunteerRows.every(item => item.siteID === central.ID));
+    const foreignForVolunteer = await fetch(`${base}/students/${inserted.insertId}`, { headers: { ...headers, 'X-Site-ID': String(central.ID) } });
+    assert.equal(foreignForVolunteer.status, 404);
+    const volunteerSF = await fetch(`${base}/students?seasonID=${student.seasonID}`, { headers });
+    assert.ok((await volunteerSF.json()).every(item => item.siteID === sf.ID));
+    await runner.query('DELETE FROM user_sites WHERE userID=? AND siteID=?', [user.ID, sf.ID]);
+    const singleSiteVolunteer = await fetch(`${base}/students?seasonID=${student.seasonID}`, { headers: { ...headers, 'X-Site-ID': String(central.ID) } });
+    assert.ok((await singleSiteVolunteer.json()).every(item => item.siteID === central.ID));
+    const noLongerAssigned = await fetch(`${base}/students`, { headers });
+    assert.equal(noLongerAssigned.status, 403);
+    await runner.query('UPDATE users SET rol=? WHERE ID=?', ['admin', user.ID]);
+    const singleSiteAdmin = await fetch(`${base}/students?seasonID=${student.seasonID}`, { headers: { ...headers, 'X-Site-ID': String(central.ID) } });
+    assert.ok((await singleSiteAdmin.json()).every(item => item.siteID === central.ID));
+    const unknownForSingleSite = await fetch(`${base}/admin/mail-audit/${newUnknown.insertId}`, { headers: { ...headers, 'X-Site-ID': String(central.ID) } });
+    assert.equal(unknownForSingleSite.status, 404);
+    const bulk = await fetch(`${base}/checklists/verify-all`, { method: 'POST', headers: { ...headers, 'X-Site-ID': String(central.ID) }, body: JSON.stringify({ seasonID: student.seasonID }) });
+    assert.equal(bulk.status, 503);
+    console.log('Sedes: voluntarios y administradores limitados a sus permisos; aislamiento y asistencia verificados.');
   } finally {
     if (server) await new Promise(resolve => server.close(resolve));
     AppDataSource.getRepository = originalRepository;

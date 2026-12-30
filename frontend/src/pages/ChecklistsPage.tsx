@@ -126,7 +126,7 @@ export default function ChecklistsPage({ mode }: { mode: 'admin' | 'mentor' }) {
   const { currentSeasonId, sites, currentSiteId } = useAuth();
   const navigate = useNavigate();
   const canManage = mode === 'admin';
-  const canRunBulk = sites.find(site => site.ID === currentSiteId)?.code === 'casa_central';
+  const canRunBulk = sites.find(site => site.ID === currentSiteId)?.code === 'casa_central' && sites.some(site => site.code === 'san_felipe');
   const [rows, setRows] = useState<TeamChecklistRow[]>([]);
   const [urls, setUrls] = useState<Record<number, string>>({});
   const [loading, setLoading] = useState(true);
@@ -289,7 +289,7 @@ export default function ChecklistsPage({ mode }: { mode: 'admin' | 'mentor' }) {
       </header>
 
       {!currentSeasonId && <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">Selecciona una temporada para ver los equipos.</div>}
-      {canManage && currentSeasonId && !canRunBulk && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">La revisión masiva aún no está disponible para esta sede. Puedes revisar cada checklist individualmente.</p>}
+      {canManage && currentSeasonId && !canRunBulk && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">La revisión masiva requiere seleccionar Casa Central y tener acceso a ambas sedes activas. Puedes revisar cada checklist individualmente.</p>}
       {canManage && currentSeasonId && canRunBulk && (
         <section className="space-y-3 rounded-xl border border-violet-200 bg-white p-5 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-4">

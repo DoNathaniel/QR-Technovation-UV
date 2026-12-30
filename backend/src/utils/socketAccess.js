@@ -25,7 +25,7 @@ function installSocketAccess(io, dataSource) {
         const assignments = await dataSource.getRepository(UserSite).find({ where: { userID: user.ID }, relations: ['site'] });
         const sites = assignments.map(item => item.site).filter(Boolean);
         const selectedSite = requestedSite == null ? sites[0] : sites.find(site => site.ID === Number(requestedSite));
-        const visibleCodes = visibleSiteCodes(sites, selectedSite?.ID);
+        const visibleCodes = visibleSiteCodes(sites, selectedSite?.ID, user.rol);
         if (!visibleCodes.length) throw new Error('Sin acceso');
         const active = await dataSource.getRepository(SeasonSite).find({ where: { seasonID }, relations: ['site'] });
         if (!active.some(item => item.siteID === selectedSite.ID)) throw new Error('Sede inactiva');

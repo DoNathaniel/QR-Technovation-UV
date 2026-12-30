@@ -70,7 +70,7 @@ function serializeAudit(mail, { detail = false } = {}) {
 function auditQuery(filters, scope) {
   const query = repository().createQueryBuilder('mail');
   if (!scope?.visibleSiteIDs?.length || !scope?.seasonIDs?.length) query.andWhere('1 = 0');
-  else if (scope.selectedSiteCode === 'casa_central') query.andWhere('(mail.siteID IN (:...siteIDs) OR mail.siteID IS NULL)', { siteIDs: scope.visibleSiteIDs });
+  else if (scope.hasCrossSiteAccess) query.andWhere('(mail.siteID IN (:...siteIDs) OR mail.siteID IS NULL)', { siteIDs: scope.visibleSiteIDs });
   else query.andWhere('mail.siteID IN (:...siteIDs)', { siteIDs: scope.visibleSiteIDs });
   if (filters.status) query.andWhere('mail.status = :status', { status: filters.status });
   if (filters.category) query.andWhere('mail.category = :category', { category: filters.category });
@@ -109,7 +109,7 @@ async function getById(req, res) {
     if (!Number.isSafeInteger(id) || id <= 0) return res.status(400).json({ message: 'El identificador no es válido' });
     const ids = req.siteScope?.seasonIDs?.length ? req.siteScope.visibleSiteIDs : [];
     const where = [{ ID: id, siteID: In(ids) }];
-    if (req.siteScope?.seasonIDs?.length && req.siteScope.selectedSiteCode === 'casa_central') where.push({ ID: id, siteID: IsNull() });
+    if (req.siteScope?.seasonIDs?.length && req.siteScope.hasCrossSiteAccess) where.push({ ID: id, siteID: IsNull() });
     const mail = await repository().findOne({ where });
     if (!mail) return res.status(404).json({ message: 'Registro de correo no encontrado' });
     res.json(serializeAudit(mail, { detail: true }));

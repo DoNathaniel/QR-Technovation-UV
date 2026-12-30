@@ -12,7 +12,7 @@ async function checklistSiteScope(req, res, next) {
     if (season !== undefined && (!Number.isSafeInteger(Number(season)) || !scope.seasonIDs.includes(Number(season)))) return res.status(403).json({ message: 'Sin acceso a esta temporada.' });
     const segment = req.path.match(/^\/([^/]+)/)?.[1];
     if (segment === 'verify-all' || segment === 'runs') {
-      if (scope.selectedSiteCode !== 'casa_central') return res.status(503).json({ message: 'La revisión masiva por sede aún se está preparando.' });
+      if (scope.selectedSiteCode !== 'casa_central' || !scope.hasCrossSiteAccess) return res.status(503).json({ message: 'La revisión masiva por sede aún se está preparando.' });
       const runID = req.path.match(/^\/runs\/(\d+)$/)?.[1];
       if (runID) {
         const run = await AppDataSource.getRepository(Run).findOne({ where: { ID: Number(runID) } });

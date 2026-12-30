@@ -17,6 +17,7 @@ test('checklist access validates team and blocks unscoped bulk runs', async () =
     let passed = false; await checklistSiteScope(req, response(), () => { passed = true; }); assert.equal(passed, true);
     const foreign = response(); await checklistSiteScope({ ...req, path: '/5' }, foreign, () => assert.fail()); assert.equal(foreign.statusCode, 404);
     const bulk = response(); await checklistSiteScope({ ...req, path: '/verify-all', body: { seasonID: 3 } }, bulk, () => assert.fail()); assert.equal(bulk.statusCode, 503);
+    const centralOnly = response(); await checklistSiteScope({ ...req, path: '/verify-all', body: { seasonID: 3 }, siteScope: { ...req.siteScope, selectedSiteCode: 'casa_central', hasCrossSiteAccess: false } }, centralOnly, () => assert.fail()); assert.equal(centralOnly.statusCode, 503);
     const season = response(); await checklistSiteScope({ ...req, path: '/', query: { seasonID: 4 } }, season, () => assert.fail()); assert.equal(season.statusCode, 403);
   } finally { AppDataSource.getRepository = original; }
 });

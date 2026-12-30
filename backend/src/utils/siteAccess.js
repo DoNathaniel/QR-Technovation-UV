@@ -1,11 +1,15 @@
 'use strict';
 
-// Only an assigned site may be selected. Casa Central has oversight of both
-// sites; selecting San Felipe never grants access to Casa Central.
-function visibleSiteCodes(assignedSites, selectedSiteID) {
+// Cross-site visibility requires an administrator assigned to both sites.
+function visibleSiteCodes(assignedSites, selectedSiteID, role) {
   const selected = assignedSites.find(site => Number(site.ID) === Number(selectedSiteID));
   if (!selected) return [];
-  if (selected.code === 'casa_central') return ['casa_central', 'san_felipe'];
+  if (selected.code === 'casa_central') {
+    const hasBoth = assignedSites.some(site => site.code === 'san_felipe');
+    return hasBoth && ['admin', 'superadmin'].includes(role)
+      ? ['casa_central', 'san_felipe']
+      : ['casa_central'];
+  }
   if (selected.code === 'san_felipe') return ['san_felipe'];
   return [];
 }

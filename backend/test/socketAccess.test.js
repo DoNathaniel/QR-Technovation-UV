@@ -12,8 +12,9 @@ test('socket authentication and room membership enforce season and selected site
   const io = { use(fn) { auth = fn; }, on(name, fn) { if (name === 'connection') connection = fn; } };
   const sites = [{ ID: 1, code: 'casa_central' }, { ID: 2, code: 'san_felipe' }];
   let assigned = [sites[1]];
+  let role = 'admin';
   const ds = { getRepository(schema) {
-    if (schema === User) return { findOne: async () => ({ ID: 5, rol: 'admin', temporadas: [3] }) };
+    if (schema === User) return { findOne: async () => ({ ID: 5, rol: role, temporadas: [3] }) };
     if (schema === UserSite) return { find: async () => assigned.map(site => ({ site })) };
     if (schema === SeasonSite) return { find: async () => sites.map(site => ({ siteID: site.ID, site })) };
     throw new Error('Unexpected repository');
@@ -33,6 +34,12 @@ test('socket authentication and room membership enforce season and selected site
   assigned = sites; joined = [];
   await handlers['join-season']({ seasonID: 3, siteID: 1 }, value => { result = value; });
   assert.deepEqual(joined, ['season:3:site:1', 'season:3:site:2']);
+  role = 'voluntario'; joined = [];
+  await handlers['join-season']({ seasonID: 3, siteID: 1 }, value => { result = value; });
+  assert.deepEqual(joined, ['season:3:site:1']);
+  assigned = [sites[0]]; role = 'admin'; joined = [];
+  await handlers['join-season']({ seasonID: 3, siteID: 1 }, value => { result = value; });
+  assert.deepEqual(joined, ['season:3:site:1']);
   joined = [];
   await handlers['join-season']({ seasonID: 4, siteID: 1 }, value => { result = value; });
   assert.equal(result.ok, false);
