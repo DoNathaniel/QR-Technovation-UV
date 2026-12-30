@@ -120,6 +120,7 @@ async function registerFromQR(req, res) {
         category: 'mentor_attendance',
         relatedEntityType: 'MentorAttendance',
         relatedEntityID: attendance.ID,
+        siteID: attendance.siteID,
       });
     } catch (emailError) {
       emailSent = false;
@@ -336,7 +337,7 @@ async function registerMyEntry(req, res) {
       if (!recipientEmail) throw new Error('Sin correo configurado');
       await enqueueEmail({ recipientEmail,
         ...buildMentorAttendanceEmail(`${mentor.nombre} ${mentor.apellido}`, 'entrada', hora.slice(0, 5), `${mentor.nombre} ${mentor.apellido} (autorregistro por ubicación)`, attendance.esFechaPlanificada),
-        category: 'mentor_attendance', relatedEntityType: 'MentorAttendance', relatedEntityID: attendance.ID,
+        category: 'mentor_attendance', relatedEntityType: 'MentorAttendance', relatedEntityID: attendance.ID, siteID: attendance.siteID,
       });
       attendance.emailSent = true;
       await attendanceRepository().save(attendance);

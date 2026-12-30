@@ -19,6 +19,7 @@ module.exports = new EntitySchema({
     relatedEntityID: { type: 'int', nullable: true },
     idempotencyKey: { type: 'varchar', length: 180, nullable: true, unique: true },
     studentID: { type: 'int', nullable: true },
+    siteID: { type: 'int', nullable: true },
     attempts: { type: 'int', default: 0 },
     maxAttempts: { type: 'int', default: 3 },
     nextAttemptAt: { type: 'datetime', nullable: true },
@@ -33,5 +34,6 @@ module.exports = new EntitySchema({
     { name: 'IDX_audit_mail_status_next_attempt', columns: ['status', 'nextAttemptAt'] },
     { name: 'IDX_audit_mail_related_entity', columns: ['relatedEntityType', 'relatedEntityID'] },
     { name: 'IDX_audit_mail_student', columns: ['studentID'] },
+    { name: 'IDX_audit_mail_site', columns: ['siteID'] },
   ],
 });

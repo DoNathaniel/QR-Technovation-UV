@@ -24,7 +24,7 @@ function createSiteSafetyGate(dataSource) {
       const selected = requested ? assigned.find(item => item.siteID === Number(requested)) : assigned[0];
       if (!selected?.site) return res.status(403).json({ message: 'La sede seleccionada no está asignada a tu cuenta.' });
       const seasonRead = req.method === 'GET' && /^\/seasons\/[^/]+\/(?:dates|learning-path)$/.test(req.path);
-      const scopedRoute = /^\/(?:students|teams|guardians|attendance|users|mentor-attendance|checklists)(?:\/|$)/.test(req.path) || /^\/admin\/student-import(?:\/|$)/.test(req.path) || seasonRead;
+      const scopedRoute = /^\/(?:students|teams|guardians|attendance|users|mentor-attendance|checklists)(?:\/|$)/.test(req.path) || /^\/admin\/(?:student-import|mail-audit)(?:\/|$)/.test(req.path) || seasonRead;
       if (selected.site.code !== 'casa_central' && !scopedRoute) return res.status(503).json({ message: 'El acceso a los datos de esta sede aún se está preparando.' });
       if (scopedRoute) {
         const currentUser = await dataSource.getRepository(User).findOne({ where: { ID: user.id } });

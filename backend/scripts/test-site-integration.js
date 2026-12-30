@@ -6,6 +6,7 @@ const express = require('express');
 const jwt = require('jsonwebtoken');
 const { AppDataSource } = require('../src/database/data-source');
 const { createSiteSafetyGate } = require('../src/utils/siteSafetyGate');
+const { BACKFILL_QUERY } = require('./migrate-mail-audit-sites');
 
 async function main() {
   const host = process.env.DB_HOST || 'localhost';
@@ -34,6 +35,9 @@ async function main() {
     const date = await runner.query('INSERT INTO season_dates (fecha,seasonID) VALUES (?,?)', ['2099-11-30', student.seasonID]);
     await runner.query('INSERT INTO attendance (tipo,hora,studentID,seasonDateID,userID) VALUES (?,?,?,?,?),(?,?,?,?,?)', ['entrada', '09:00:00', inserted.insertId, date.insertId, user.ID, 'entrada', '09:00:00', student.ID, date.insertId, user.ID]);
     await runner.query('INSERT INTO mentor_attendance (tipo,fecha,hora,seasonID,mentorID,scannedByUserID,siteID) VALUES (?,?,?,?,?,?,?),(?,?,?,?,?,?,?)', ['entrada', '2099-11-30', '09:00:00', student.seasonID, user.ID, user.ID, sf.ID, 'entrada', '2099-11-30', '09:00:00', student.seasonID, user.ID, user.ID, central.ID]);
+    const auditSF = await runner.query('INSERT INTO audit_mail (recipientEmail,subject,htmlBody,category,status,siteID) VALUES (?,?,?,?,?,?)', ['test-sf@example.invalid', 'Prueba SF', 'prueba', 'prueba_sede_sf', 'sent', sf.ID]);
+    const auditCC = await runner.query('INSERT INTO audit_mail (recipientEmail,subject,htmlBody,category,status,siteID) VALUES (?,?,?,?,?,?)', ['test-cc@example.invalid', 'Prueba CC', 'prueba', 'prueba_sede_cc', 'sent', central.ID]);
+    const auditUnknown = await runner.query('INSERT INTO audit_mail (recipientEmail,subject,htmlBody,category,status,siteID) VALUES (?,?,?,?,?,NULL)', ['test-null@example.invalid', 'Prueba sin sede', 'prueba', 'prueba_sede_null', 'sent']);
     AppDataSource.getRepository = runner.manager.getRepository.bind(runner.manager);
     const app = express();
     app.use(express.json());
@@ -43,6 +47,7 @@ async function main() {
     app.use('/api/attendance', require('../src/routes/attendance'));
     app.use('/api/mentor-attendance', require('../src/routes/mentorAttendance'));
     app.use('/api/users', require('../src/routes/users'));
+    app.use('/api/admin/mail-audit', require('../src/routes/mailAudit'));
     server = await new Promise(resolve => { const instance = app.listen(0, '127.0.0.1', () => resolve(instance)); });
     const base = `http://127.0.0.1:${server.address().port}/api`;
     const token = jwt.sign({ id: user.ID, rol: 'admin', temporadas: [student.seasonID] }, process.env.JWT_SECRET || 'secret_key');
@@ -82,6 +87,17 @@ async function main() {
       const otherUser = await fetch(`${base}/users/${centralUser.userID}`, { method: 'PUT', headers, body: '{}' });
       assert.ok([403, 404].includes(otherUser.status), 'El administrador no debe modificar a un usuario de otra sede');
     }
+    const auditList = await fetch(`${base}/admin/mail-audit?category=prueba_sede_sf`, { headers });
+    assert.equal(auditList.status, 200);
+    assert.deepEqual((await auditList.json()).data.map(row => row.ID), [auditSF.insertId]);
+    const auditOther = await fetch(`${base}/admin/mail-audit/${auditCC.insertId}`, { headers });
+    assert.equal(auditOther.status, 404);
+    const auditUnclassified = await fetch(`${base}/admin/mail-audit/${auditUnknown.insertId}`, { headers });
+    assert.equal(auditUnclassified.status, 404);
+    const auditFilters = await fetch(`${base}/admin/mail-audit/filters`, { headers });
+    const categories = (await auditFilters.json()).categories;
+    assert.ok(categories.includes('prueba_sede_sf'));
+    assert.ok(!categories.includes('prueba_sede_cc'));
     const team = await fetch(`${base}/teams`, { method: 'POST', headers, body: JSON.stringify({ nombre: 'Equipo temporal', seasonID: student.seasonID, categoria: 'Beginner', ods: 'ODS1' }) });
     assert.equal(team.status, 200);
     const teamData = await team.json();
@@ -90,17 +106,27 @@ async function main() {
     assert.equal(assignment.status, 200);
     const crossAssignment = await fetch(`${base}/teams/assign-student`, { method: 'POST', headers, body: JSON.stringify({ teamID: teamData.ID, studentID: student.ID, seasonID: student.seasonID }) });
     assert.equal(crossAssignment.status, 404);
+    const auditToMigrate = await runner.query('INSERT INTO audit_mail (recipientEmail,subject,htmlBody,category,status,studentID,siteID) VALUES (?,?,?,?,?,?,NULL)', ['test-migrate@example.invalid', 'Prueba migración', 'prueba', 'prueba_migracion', 'sent', inserted.insertId]);
+    await runner.query(BACKFILL_QUERY, [central.ID]);
+    const [migratedMail] = await runner.query('SELECT siteID FROM audit_mail WHERE ID=?', [auditToMigrate.insertId]);
+    const [migratedUnknown] = await runner.query('SELECT siteID FROM audit_mail WHERE ID=?', [auditUnknown.insertId]);
+    assert.equal(migratedMail.siteID, sf.ID);
+    assert.equal(migratedUnknown.siteID, central.ID);
     await runner.query('INSERT INTO user_sites (userID,siteID) VALUES (?,?)', [user.ID, central.ID]);
     const centralView = await fetch(`${base}/students?seasonID=${student.seasonID}`, { headers: { ...headers, 'X-Site-ID': String(central.ID) } });
     assert.equal(centralView.status, 200);
     const centralRows = await centralView.json();
     assert.ok(centralRows.some(item => item.ID === inserted.insertId));
     assert.ok(centralRows.some(item => item.ID === student.ID));
+    for (const id of [auditSF.insertId, auditCC.insertId, auditUnknown.insertId]) {
+      const audit = await fetch(`${base}/admin/mail-audit/${id}`, { headers: { ...headers, 'X-Site-ID': String(central.ID) } });
+      assert.equal(audit.status, 200);
+    }
     const centralAttendanceList = await fetch(`${base}/attendance/date/2099-11-30?seasonID=${student.seasonID}`, { headers: { ...headers, 'X-Site-ID': String(central.ID) } });
     assert.equal((await centralAttendanceList.json()).length, 4);
     const sfView = await fetch(`${base}/students?seasonID=${student.seasonID}`, { headers });
     assert.ok((await sfView.json()).every(item => item.siteID === sf.ID));
-    console.log('San Felipe: aislamiento, creación y asignación de equipo verificados; Casa Central ve ambas sedes.');
+    console.log('Sedes: aislamiento, asistencia, equipos y auditoría verificados; Casa Central ve ambas sedes.');
   } finally {
     if (server) await new Promise(resolve => server.close(resolve));
     AppDataSource.getRepository = originalRepository;

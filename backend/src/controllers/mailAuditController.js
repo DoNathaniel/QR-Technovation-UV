@@ -2,6 +2,7 @@
 
 const { AppDataSource } = require('../database/data-source');
 const AuditMailSchema = require('../entities/AuditMail');
+const { In, IsNull } = require('typeorm');
 
 const AUDIT_STATUSES = ['pending', 'processing', 'sent', 'failed', 'skipped_unsubscribed'];
 const MAX_PAGE_SIZE = 100;
@@ -66,8 +67,11 @@ function serializeAudit(mail, { detail = false } = {}) {
   };
 }
 
-function auditQuery(filters) {
+function auditQuery(filters, scope) {
   const query = repository().createQueryBuilder('mail');
+  if (!scope?.visibleSiteIDs?.length || !scope?.seasonIDs?.length) query.andWhere('1 = 0');
+  else if (scope.selectedSiteCode === 'casa_central') query.andWhere('(mail.siteID IN (:...siteIDs) OR mail.siteID IS NULL)', { siteIDs: scope.visibleSiteIDs });
+  else query.andWhere('mail.siteID IN (:...siteIDs)', { siteIDs: scope.visibleSiteIDs });
   if (filters.status) query.andWhere('mail.status = :status', { status: filters.status });
   if (filters.category) query.andWhere('mail.category = :category', { category: filters.category });
   if (filters.recipient) query.andWhere('LOWER(mail.recipientEmail) LIKE :recipient', { recipient: `%${filters.recipient}%` });
@@ -79,7 +83,7 @@ function auditQuery(filters) {
 async function list(req, res) {
   try {
     const filters = parseAuditQuery(req.query);
-    const [rows, total] = await auditQuery(filters)
+    const [rows, total] = await auditQuery(filters, req.siteScope)
       .orderBy('mail.createdAt', 'DESC')
       .addOrderBy('mail.ID', 'DESC')
       .skip((filters.page - 1) * filters.pageSize)
@@ -101,9 +105,12 @@ async function list(req, res) {
 
 async function getById(req, res) {
   try {
-    const id = Number.parseInt(req.params.id, 10);
-    if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ message: 'El identificador no es válido' });
-    const mail = await repository().findOneBy({ ID: id });
+    const id = Number(req.params.id);
+    if (!Number.isSafeInteger(id) || id <= 0) return res.status(400).json({ message: 'El identificador no es válido' });
+    const ids = req.siteScope?.seasonIDs?.length ? req.siteScope.visibleSiteIDs : [];
+    const where = [{ ID: id, siteID: In(ids) }];
+    if (req.siteScope?.seasonIDs?.length && req.siteScope.selectedSiteCode === 'casa_central') where.push({ ID: id, siteID: IsNull() });
+    const mail = await repository().findOne({ where });
     if (!mail) return res.status(404).json({ message: 'Registro de correo no encontrado' });
     res.json(serializeAudit(mail, { detail: true }));
   } catch (error) {
@@ -113,7 +120,7 @@ async function getById(req, res) {
 
 async function getFilters(req, res) {
   try {
-    const categories = await repository().createQueryBuilder('mail')
+    const categories = await auditQuery({}, req.siteScope)
       .select('mail.category', 'category')
       .distinct(true)
       .orderBy('mail.category', 'ASC')

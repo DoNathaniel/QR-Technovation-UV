@@ -215,10 +215,17 @@ async function getMentorOrRespond(id, res) {
   return user;
 }
 
+async function mentorAuditSite(req, userID) {
+  const assignments = await AppDataSource.getRepository(UserSiteSchema).find({ where: { userID } });
+  const visible = assignments.filter(item => req.siteScope.visibleSiteIDs.includes(item.siteID));
+  return visible.find(item => item.siteID === req.siteScope.selectedSiteID)?.siteID ?? visible[0]?.siteID ?? null;
+}
+
 async function generateMentorQRForUser(req, res) {
   try {
     const user = await getMentorOrRespond(req.params.id, res);
     if (!user) return;
+    const siteID = await mentorAuditSite(req, user.ID);
 
     const force = Boolean(req.body?.force);
     const email = reveal(user, 'email');
@@ -229,7 +236,7 @@ async function generateMentorQRForUser(req, res) {
       await enqueueEmail({
         recipientEmail: email,
         ...buildMentorQREmail(`${user.nombre} ${user.apellido}`, user.qrUrl),
-        category: 'mentor_qr', relatedEntityType: 'User', relatedEntityID: user.ID,
+        category: 'mentor_qr', relatedEntityType: 'User', relatedEntityID: user.ID, siteID,
       });
       return res.json({
         message: 'El mentor ya tiene un QR generado. El correo quedó en cola.',
@@ -243,7 +250,7 @@ async function generateMentorQRForUser(req, res) {
     await enqueueEmail({
       recipientEmail: email,
       ...buildMentorQREmail(`${user.nombre} ${user.apellido}`, user.qrUrl),
-      category: 'mentor_qr', relatedEntityType: 'User', relatedEntityID: user.ID,
+      category: 'mentor_qr', relatedEntityType: 'User', relatedEntityID: user.ID, siteID,
     });
 
     res.json({
@@ -261,6 +268,7 @@ async function resendMentorQR(req, res) {
   try {
     const user = await getMentorOrRespond(req.params.id, res);
     if (!user) return;
+    const siteID = await mentorAuditSite(req, user.ID);
 
     if (!user.qrUrl) {
       return res.status(409).json({ message: 'El mentor aún no tiene un QR generado. Usa Generar QR primero.' });
@@ -273,7 +281,7 @@ async function resendMentorQR(req, res) {
     await enqueueEmail({
       recipientEmail: email,
       ...buildMentorQREmail(`${user.nombre} ${user.apellido}`, user.qrUrl),
-      category: 'mentor_qr', relatedEntityType: 'User', relatedEntityID: user.ID,
+      category: 'mentor_qr', relatedEntityType: 'User', relatedEntityID: user.ID, siteID,
     });
     res.json({ message: `QR dejado en cola para ${email}` });
   } catch (error) {

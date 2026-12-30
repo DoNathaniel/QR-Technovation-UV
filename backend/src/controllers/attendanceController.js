@@ -51,6 +51,7 @@ async function queueStudentAttendanceNotifications({ student, attendance, fecha 
       relatedEntityType: 'Attendance',
       relatedEntityID: attendance.ID,
       studentID: student.ID,
+      siteID: student.siteID,
     };
     if (await isUnsubscribed(recipientEmail)) {
       await recordSkippedEmail(auditData);

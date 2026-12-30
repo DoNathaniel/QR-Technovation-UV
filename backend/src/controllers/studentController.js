@@ -203,6 +203,7 @@ async function create(req, res) {
             category: 'student_qr',
             relatedEntityType: 'Student',
             relatedEntityID: result.ID,
+            siteID: result.siteID,
           });
         } catch (emailError) {
           console.error(`[Email] Error enviando QR a ${email}:`, emailError.message);
@@ -380,6 +381,7 @@ async function resendQR(req, res) {
         category: 'student_qr',
         relatedEntityType: 'Student',
         relatedEntityID: student.ID,
+        siteID: student.siteID,
       });
       sent.push(email);
     }

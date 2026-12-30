@@ -30,7 +30,7 @@ function serializeError(error) {
   return String(error?.message || error || 'Error desconocido').slice(0, 65_000);
 }
 
-async function enqueueEmail({ recipientEmail, subject, htmlBody, category = 'system', relatedEntityType = null, relatedEntityID = null, studentID = null, maxAttempts = 3, idempotencyKey = null }) {
+async function enqueueEmail({ recipientEmail, subject, htmlBody, category = 'system', relatedEntityType = null, relatedEntityID = null, studentID = null, siteID = null, maxAttempts = 3, idempotencyKey = null }) {
   const normalizedRecipient = normalizeEmail(recipientEmail);
   if (!normalizedRecipient) throw new Error('No se puede encolar un correo sin destinatario');
   if (!subject || !htmlBody) throw new Error('El correo requiere asunto y contenido HTML');
@@ -44,6 +44,7 @@ async function enqueueEmail({ recipientEmail, subject, htmlBody, category = 'sys
     relatedEntityID,
     idempotencyKey,
     studentID,
+    siteID,
     maxAttempts: Math.max(1, Number(maxAttempts) || 3),
     status: 'pending',
     nextAttemptAt: new Date(),
@@ -65,7 +66,7 @@ async function enqueueEmailOnce(options) {
   }
 }
 
-async function recordSkippedEmail({ recipientEmail, subject, htmlBody, category = 'system', relatedEntityType = null, relatedEntityID = null, studentID = null, idempotencyKey = null }) {
+async function recordSkippedEmail({ recipientEmail, subject, htmlBody, category = 'system', relatedEntityType = null, relatedEntityID = null, studentID = null, siteID = null, idempotencyKey = null }) {
   const normalizedRecipient = normalizeEmail(recipientEmail);
   if (!normalizedRecipient) throw new Error('No se puede auditar un correo omitido sin destinatario');
   const job = repository().create({
@@ -77,6 +78,7 @@ async function recordSkippedEmail({ recipientEmail, subject, htmlBody, category 
     relatedEntityID,
     idempotencyKey,
     studentID,
+    siteID,
     status: 'skipped_unsubscribed',
     nextAttemptAt: null,
     lastError: 'Destinatario desuscrito de esta categoría de notificaciones.',

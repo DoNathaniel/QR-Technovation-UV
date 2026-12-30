@@ -119,6 +119,7 @@ async function queueMentorEmails(run) {
   const appUrl = (process.env.FRONTEND_URL || 'http://localhost:5173').replace(/\/$/, '');
   const checklistUrl = `${appUrl}/mi-checklist`;
   for (const item of finishedItems) {
+    const team = await AppDataSource.getRepository(TeamSchema).findOne({ where: { ID: item.teamID } });
     const assignments = await AppDataSource.getRepository(TeamMentorSchema).find({ where: { teamID: item.teamID } });
     const mentorIDs = [...new Set(assignments.map((assignment) => assignment.mentorID))];
     if (!mentorIDs.length) continue;
@@ -140,6 +141,7 @@ async function queueMentorEmails(run) {
       const emailOptions = {
         recipientEmail: email, ...message, category: EMAIL_CATEGORY,
         relatedEntityType: 'TeamChecklistRunItem', relatedEntityID: item.ID,
+        siteID: team?.siteID ?? null,
         idempotencyKey,
       };
       if (await isUnsubscribed(email, EMAIL_CATEGORY)) {
@@ -175,7 +177,7 @@ async function sendTeamChecklistStatus(teamID) {
     if (!email) { skipped += 1; continue; }
     const displayName = [mentor.nombre, mentor.apellido].filter(Boolean).join(' ');
     const message = buildChecklistMentorEmail(displayName, team.nombre, checklist.percent, checklist.completedCount, checklist.applicableCount, null, checklistUrl, checklist.items || []);
-    const emailOptions = { recipientEmail: email, ...message, category: EMAIL_CATEGORY, relatedEntityType: 'TeamChecklist', relatedEntityID: id };
+    const emailOptions = { recipientEmail: email, ...message, category: EMAIL_CATEGORY, relatedEntityType: 'TeamChecklist', relatedEntityID: id, siteID: team.siteID };
     try {
       if (await isUnsubscribed(email, EMAIL_CATEGORY)) {
         await recordSkippedEmail(emailOptions);

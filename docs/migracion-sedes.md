@@ -7,9 +7,10 @@ Antes de actualizar una instalación existente, detén la aplicación y sus proc
 ```sh
 npm run migrate:sites
 npm run migrate:mentor-sites
+npm run migrate:mail-sites
 ```
 
-Ambas migraciones registran su finalización y admiten una nueva ejecución. MySQL confirma las operaciones de cambio de esquema de forma implícita: no hay reversión transaccional completa. Si una falla, revisa el error antes de reintentar; para volver al estado anterior utiliza la copia de respaldo. No inicies la nueva versión hasta completar ambas migraciones y verificar los conteos y las relaciones. El backend usa `synchronize: true`, por lo que el orden de ejecución es importante.
+Las migraciones registran su finalización y admiten una nueva ejecución. La auditoría identifica la sede mediante la alumna, asistencia de mentor o equipo relacionado; si no puede determinarla, asigna el registro histórico a Casa Central. Los nuevos correos guardan su sede al encolarse. MySQL confirma las operaciones de cambio de esquema de forma implícita: no hay reversión transaccional completa. Si una falla, revisa el error antes de reintentar; para volver al estado anterior utiliza la copia de respaldo. No inicies la nueva versión hasta completar las migraciones y verificar los conteos y las relaciones. El backend usa `synchronize: true`, por lo que el orden de ejecución es importante.
 
 Las temporadas y usuarios existentes quedan inicialmente con Casa Central asignada. Para usar San Felipe, activa la sede en cada temporada correspondiente y asígnala a las personas desde Usuarios. Las coordenadas y límites del autorregistro se configuran con las variables `MENTOR_CHECKIN_SAN_FELIPE_*` de `backend/.env.example`; sin valores válidos, ese marcaje queda deshabilitado.
 
