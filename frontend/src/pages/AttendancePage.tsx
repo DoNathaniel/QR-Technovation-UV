@@ -145,14 +145,14 @@ export default function AttendancePage() {
   useEffect(() => {
     setLoading(true);
     api
-      .get<Attendance[]>(`/attendance/date/${selectedDate}`)
+      .get<Attendance[]>(`/attendance/date/${selectedDate}`, { params: { seasonID } })
       .then((res) => setAttendances(res.data))
       .catch((err) => {
         console.error('Error loading attendance:', err);
         setAttendances([]);
       })
       .finally(() => setLoading(false));
-  }, [selectedDate]);
+  }, [selectedDate, seasonID]);
 
   // ── Compute student summaries ──
   const studentSummaries: StudentSummary[] = useMemo(() => {

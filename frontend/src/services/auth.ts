@@ -18,6 +18,7 @@ export const authService = {
     localStorage.removeItem('user');
     localStorage.removeItem('currentSeasonId');
     localStorage.removeItem('availableSeasons');
+    localStorage.removeItem('currentSiteId');
   },
 
   getToken(): string | null {

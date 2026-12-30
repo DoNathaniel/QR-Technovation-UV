@@ -8,6 +8,8 @@ const { serializeSensitive, reveal, revealGuardianData } = require('../services/
 const { buildStudentAttendanceEmail } = require('../services/emailService');
 const { enqueueEmail, recordSkippedEmail, uniqueEmails } = require('../services/emailQueueService');
 const { createUnsubscribeToken, buildUnsubscribeUrl, isUnsubscribed } = require('../services/notificationPreferenceService');
+const { emitAttendance } = require('../utils/socketAccess');
+const { In } = require('typeorm');
 
 const attendanceRepository = () => AppDataSource.getRepository(AttendanceSchema);
 const seasonDateRepository = () => AppDataSource.getRepository(SeasonDateSchema);
@@ -70,7 +72,8 @@ async function queueStudentAttendanceNotifications({ student, attendance, fecha 
 
 async function register(req, res) {
   try {
-    const { studentID, userID, fecha } = req.body;
+    const { studentID, fecha } = req.body;
+    const userID = req.user.id;
     const targetDate = fecha || new Date().toISOString().split('T')[0];
 
     // Load student to get seasonID for the socket room
@@ -80,7 +83,7 @@ async function register(req, res) {
     }
 
     let seasonDate = await seasonDateRepository().findOne({ 
-      where: { fecha: targetDate } 
+      where: { fecha: targetDate, seasonID: student.seasonID }
     });
 
     if (!seasonDate) {
@@ -127,6 +130,7 @@ async function register(req, res) {
         where: {
           guardianID: student.guardianID,
           seasonID: student.seasonID,
+          siteID: student.siteID,
         },
       });
       sisters = allSisters
@@ -140,7 +144,7 @@ async function register(req, res) {
     // Emit real-time event to all clients in the season room
     if (req.io) {
       result.fecha = seasonDate.fecha;
-      req.io.to(`season:${student.seasonID}`).emit('attendance-registered', result);
+      emitAttendance(req.io, student, result);
     }
 
     res.status(201).json(serializeAttendance(result));
@@ -152,14 +156,15 @@ async function register(req, res) {
 async function getByDate(req, res) {
   try {
     const { date } = req.params;
-    const seasonDate = await seasonDateRepository().findOne({ where: { fecha: date } });
+    const seasons = req.query.seasonID ? [Number(req.query.seasonID)] : req.siteScope.seasonIDs;
+    const seasonDates = await seasonDateRepository().find({ where: { fecha: date, seasonID: In(seasons) } });
     
-    if (!seasonDate) {
+    if (!seasonDates.length) {
       return res.json([]);
     }
 
     const attendances = await attendanceRepository().find({
-      where: { seasonDateID: seasonDate.ID },
+      where: { seasonDateID: In(seasonDates.map(item => item.ID)), student: { siteID: In(req.siteScope.visibleSiteIDs) } },
       relations: ['student']
     });
     res.json(attendances.map(serializeAttendance));
@@ -187,7 +192,7 @@ async function getStats(req, res) {
     const today = new Date().toISOString().split('T')[0];
     
     const totalEstudiantes = await studentRepository().count({
-      where: { seasonID: parseInt(seasonID), retiradoPrograma: false }
+      where: { seasonID: parseInt(seasonID), siteID: In(req.siteScope.visibleSiteIDs), retiradoPrograma: false }
     });
 
     const seasonDate = await seasonDateRepository().findOne({ 
@@ -204,7 +209,7 @@ async function getStats(req, res) {
     }
 
     const allAttendances = await attendanceRepository().find({
-      where: { seasonDateID: seasonDate.ID },
+      where: { seasonDateID: seasonDate.ID, student: { siteID: In(req.siteScope.visibleSiteIDs) } },
       relations: ['student']
     });
 
@@ -248,6 +253,7 @@ async function getBySeason(req, res) {
     });
 
     const attendances = await attendanceRepository().find({
+      where: { seasonDateID: In(seasonDates.map(item => item.ID)), student: { siteID: In(req.siteScope.visibleSiteIDs) } },
       relations: ['student'],
     });
 
@@ -316,7 +322,7 @@ async function justificar(req, res) {
     if (req.io) {
       const student = await studentRepository().findOne({ where: { ID: parseInt(studentID) } });
       if (student) {
-        req.io.to(`season:${student.seasonID}`).emit('attendance-registered', {
+        emitAttendance(req.io, student, {
           ID: attendance.ID,
           tipo: 'justificado',
           hora: attendance.hora,
@@ -377,7 +383,7 @@ async function manualEntrada(req, res) {
 
     if (req.io) {
       result.fecha = seasonDate.fecha;
-      req.io.to(`season:${student.seasonID}`).emit('attendance-registered', result);
+      emitAttendance(req.io, student, result);
     }
 
     res.status(201).json(serializeAttendance(result));
@@ -435,7 +441,7 @@ async function manualSalida(req, res) {
 
     if (req.io) {
       result.fecha = seasonDate.fecha;
-      req.io.to(`season:${student.seasonID}`).emit('attendance-registered', result);
+      emitAttendance(req.io, student, result);
     }
 
     res.status(201).json(serializeAttendance(result));

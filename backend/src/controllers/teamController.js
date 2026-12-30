@@ -6,6 +6,7 @@ const TeamMentorSchema = require('../entities/TeamMentor');
 const StudentSchema = require('../entities/Student');
 const UserSchema = require('../entities/User');
 const SeasonSchema = require('../entities/Season');
+const { In } = require('typeorm');
 const {
   userHasSeasonAccess,
 } = require('../utils/seasonAccess');
@@ -19,11 +20,11 @@ const seasonRepository = () => AppDataSource.getRepository(SeasonSchema);
 
 const list = async (req, res) => {
 	const { seasonID } = req.query;
-	let where = {};
+	let where = { siteID: In(req.siteScope.visibleSiteIDs), seasonID: In(req.siteScope.seasonIDs) };
 	if (seasonID) {
 		const n = Number(seasonID);
 		if (Number.isFinite(n)) {
-			where = { seasonID: n };
+			where.seasonID = n;
 		} else {
 		}
 	}
@@ -41,7 +42,7 @@ const get = async (req, res) => {
 
 const create = async (req, res) => {
   try {
-    let data = req.body;
+    let data = { ...req.body, siteID: req.siteScope.selectedSiteID };
     // Autonumérico por season: buscar correlativo
     const count = await teamRepository().count({ where: { seasonID: data.seasonID } });
     data.numeroCorrelativo = count + 1;
@@ -59,7 +60,8 @@ const update = async (req, res) => {
     const { id } = req.params;
     const team = await teamRepository().findOne({ where: { ID: parseInt(id) } });
     if (!team) return res.status(404).json({ message: 'Team not found' });
-    Object.assign(team, req.body);
+    const { ID, siteID, seasonID, ...data } = req.body;
+    Object.assign(team, data);
     await teamRepository().save(team);
     res.json(team);
   } catch (err) {
@@ -82,6 +84,13 @@ const assignStudent = async (req, res) => {
   // body: { studentID, teamID, seasonID }
   try {
     const { studentID, teamID, seasonID } = req.body;
+    const [targetStudent, targetTeam] = await Promise.all([
+      studentRepository().findOne({ where: { ID: Number(studentID) } }),
+      teamRepository().findOne({ where: { ID: Number(teamID) } }),
+    ]);
+    if (!targetStudent || !targetTeam || targetStudent.seasonID !== Number(seasonID) || targetTeam.seasonID !== Number(seasonID) || !targetStudent.siteID || targetStudent.siteID !== targetTeam.siteID) {
+      return res.status(400).json({ message: 'La estudiante y el equipo deben pertenecer a la misma temporada y sede.' });
+    }
     // Restricción: solo un equipo por temporada para cada niña
     const exists = await teamStudentRepository().findOne({ where: { studentID, seasonID } });
     if (exists) return res.status(400).json({ message: 'La niña ya pertenece a un equipo en esta temporada.' });
@@ -165,11 +174,12 @@ const removeMentor = async (req, res) => {
 // Stub temporal: devolvemos siempre lista vacía para evitar errores de NaN
 const listTeamStudents = async (req, res) => {
   const { seasonID } = req.query;
-	let where = {};
+	const teams = await teamRepository().find({ where: { siteID: In(req.siteScope.visibleSiteIDs), seasonID: In(req.siteScope.seasonIDs) }, select: ['ID'] });
+	let where = { teamID: In(teams.map(team => team.ID)), seasonID: In(req.siteScope.seasonIDs) };
 	if (seasonID) {
 		const n = Number(seasonID);
 		if (Number.isFinite(n)) {
-			where = { seasonID: n };
+			where.seasonID = n;
 		} else {
 		}
 	}
@@ -182,11 +192,12 @@ const listTeamStudents = async (req, res) => {
 // Stub temporal: devolvemos siempre lista vacía para evitar errores de NaN
 const listTeamMentors = async (req, res) => {
   const { seasonID } = req.query;
-	let where = {};
+	const teams = await teamRepository().find({ where: { siteID: In(req.siteScope.visibleSiteIDs), seasonID: In(req.siteScope.seasonIDs) }, select: ['ID'] });
+	let where = { teamID: In(teams.map(team => team.ID)), seasonID: In(req.siteScope.seasonIDs) };
 	if (seasonID) {
 		const n = Number(seasonID);
 		if (Number.isFinite(n)) {
-			where = { seasonID: n };
+			where.seasonID = n;
 		} else {
 		}
 	}

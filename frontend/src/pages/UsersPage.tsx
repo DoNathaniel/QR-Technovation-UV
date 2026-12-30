@@ -14,6 +14,7 @@ interface User {
   email: string;
   rol: 'superadmin' | 'admin' | 'voluntario';
   temporadas: number[];
+  siteIDs: number[];
   qrUrl?: string | null;
 }
 
@@ -22,6 +23,7 @@ export default function UsersPage() {
   const { user: currentUser, currentSeasonId } = useAuth();
   const [users, setUsers] = useState<User[]>([]);
   const [seasons, setSeasons] = useState<Season[]>([]);
+  const [sites, setSites] = useState<{ ID: number; nombre: string; code: string }[]>([]);
   const [teams, setTeams] = useState<Team[]>([]);
   const [teamMentorAssignments, setTeamMentorAssignments] = useState<TeamMentor[]>([]);
   const [loading, setLoading] = useState(true);
@@ -42,6 +44,7 @@ export default function UsersPage() {
     password: '',
     rol: 'voluntario' as 'superadmin' | 'admin' | 'voluntario',
     temporadas: [] as number[],
+    siteIDs: [] as number[],
   });
 
   useEffect(() => {
@@ -66,16 +69,18 @@ export default function UsersPage() {
 
   const loadData = async () => {
     try {
-      const [usersRes, seasonsRes, teamsRes, teamMentorsRes] = await Promise.all([
+      const [usersRes, seasonsRes, teamsRes, teamMentorsRes, sitesRes] = await Promise.all([
         api.get('/users'),
         api.get('/seasons'),
         api.get('/teams'),
         api.get('/teams/mentors'),
+        api.get('/users/sites'),
       ]);
       setUsers(usersRes.data);
       setSeasons(seasonsRes.data);
       setTeams(teamsRes.data);
       setTeamMentorAssignments(teamMentorsRes.data);
+      setSites(sitesRes.data);
     } catch (error) {
       console.error('Error loading users:', error);
     } finally {
@@ -103,7 +108,7 @@ export default function UsersPage() {
     return teamMentorAssignments
       .filter((assignment) => assignment.mentorID === user.ID && allowedSeasonIds.has(assignment.seasonID))
       .map((assignment) => teams.find((team) => team.ID === assignment.teamID))
-      .filter((team): team is Team => Boolean(team) && allowedSeasonIds.has(team.seasonID));
+      .filter((team): team is Team => team !== undefined && allowedSeasonIds.has(team.seasonID));
   };
 
   const toggleSeason = (seasonID: number) => {
@@ -119,6 +124,7 @@ export default function UsersPage() {
     e.preventDefault();
     setSubmitting(true);
     try {
+      if (!formData.siteIDs.length) { toast.error('Selecciona al menos una sede.'); return; }
       if (editingUser) {
         const updateData: any = {
           nombre: formData.nombre,
@@ -126,6 +132,7 @@ export default function UsersPage() {
           email: formData.email,
           rol: formData.rol,
           temporadas: formData.temporadas,
+          siteIDs: formData.siteIDs,
         };
         if (formData.password) {
           updateData.password = formData.password;
@@ -137,9 +144,10 @@ export default function UsersPage() {
       loadData();
       setShowForm(false);
       setEditingUser(null);
-      setFormData({ nombre: '', apellido: '', email: '', password: '', rol: 'voluntario', temporadas: [] });
-    } catch (error) {
+      setFormData({ nombre: '', apellido: '', email: '', password: '', rol: 'voluntario', temporadas: [], siteIDs: [] });
+    } catch (error: any) {
       console.error('Error saving user:', error);
+      toast.error(error.response?.data?.message || 'No se pudo guardar el usuario o sus sedes. Revisa los datos antes de reintentar.');
     } finally {
       setSubmitting(false);
     }
@@ -154,6 +162,7 @@ export default function UsersPage() {
       password: '',
       rol: user.rol,
       temporadas: user.temporadas || [],
+      siteIDs: user.siteIDs || [],
     });
     setShowForm(true);
   };
@@ -227,7 +236,7 @@ export default function UsersPage() {
           onClick={() => {
             setShowForm(true);
             setEditingUser(null);
-            setFormData({ nombre: '', apellido: '', email: '', password: '', rol: 'voluntario', temporadas: [] });
+            setFormData({ nombre: '', apellido: '', email: '', password: '', rol: 'voluntario', temporadas: [], siteIDs: sites.filter(site => site.code === 'casa_central').map(site => site.ID) });
           }}
           className="px-4 py-2 rounded text-white text-sm"
           style={{ backgroundColor: colors.primary }}
@@ -316,6 +325,16 @@ export default function UsersPage() {
                 <option value="admin">Admin</option>
                 <option value="superadmin">Super Admin</option>
               </select>
+            </div>
+            <div>
+              <span className="block text-sm font-medium text-text mb-1">Sedes</span>
+              <div className="flex flex-wrap gap-4 rounded-lg border border-gray-200 p-3">
+                {sites.map(site => <label key={site.ID} className="flex items-center gap-2 text-sm">
+                  <input type="checkbox" checked={formData.siteIDs.includes(site.ID)} onChange={() => setFormData(prev => ({ ...prev, siteIDs: prev.siteIDs.includes(site.ID) ? prev.siteIDs.filter(id => id !== site.ID) : [...prev.siteIDs, site.ID] }))} />
+                  {site.nombre}
+                </label>)}
+                {sites.length === 0 && <span className="text-sm text-gray-500">No hay sedes disponibles para asignar.</span>}
+              </div>
             </div>
             <div>
               <div className="flex items-center justify-between gap-3 mb-1">
@@ -455,6 +474,7 @@ export default function UsersPage() {
             {filteredUsers.sort((a, b) => {
                   const rolePriority = {
                     admin: 1,
+                    voluntario: 2,
                     superadmin: 3,
                   };
 

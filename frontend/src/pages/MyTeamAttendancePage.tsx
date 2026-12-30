@@ -7,6 +7,8 @@ import OpenStreetMap from '../components/OpenStreetMap';
 
 interface CheckInStatus {
   fecha: string;
+  sites: { ID: number; nombre: string }[];
+  siteID: number;
   alreadyCheckedIn: boolean;
   configured: boolean;
   maxAccuracy?: number | null;
@@ -85,6 +87,7 @@ export default function MyTeamAttendancePage() {
   const { currentSeasonId: seasonID, user } = useAuth();
   const canCheckIn = user?.rol === 'voluntario' || user?.rol === 'admin';
   const [checkInStatus, setCheckInStatus] = useState<CheckInStatus | null>(null);
+  const [selectedSite, setSelectedSite] = useState<number | null>(null);
   const [activeTab, setActiveTab] = useState<'hoy' | 'registros'>('hoy');
   const [devicePosition, setDevicePosition] = useState<DevicePosition | null>(null);
   const [locating, setLocating] = useState(false);
@@ -95,24 +98,29 @@ export default function MyTeamAttendancePage() {
   const requestInProgress = useRef(false);
   const currentSeason = useRef(seasonID);
   currentSeason.current = seasonID;
+  const currentSite = useRef(selectedSite);
+  currentSite.current = selectedSite;
   const [records, setRecords] = useState<MyAttendance[]>([]);
   const [loading, setLoading] = useState(true);
   const [qrModal, setQrModal] = useState<{ open: boolean; qrUrl: string | null }>({ open: false, qrUrl: null });
 
+  useEffect(() => { setSelectedSite(null); }, [seasonID]);
+
   const refresh = useCallback(async () => {
     if (!seasonID) { setLoading(false); return; }
     const requestedSeason = seasonID;
+    const requestedSite = selectedSite;
     setLoading(true);
     const [history, status] = await Promise.allSettled([
       api.get<MyAttendance[]>(`/mentor-attendance/mine?seasonID=${seasonID}`),
-      canCheckIn ? api.get(`/mentor-attendance/mine/status?seasonID=${seasonID}`) : Promise.resolve(null),
+      canCheckIn ? api.get('/mentor-attendance/mine/status', { params: { seasonID, ...(selectedSite ? { siteID: selectedSite } : {}) } }) : Promise.resolve(null),
     ]);
-    if (currentSeason.current !== requestedSeason) return;
+    if (currentSeason.current !== requestedSeason || currentSite.current !== requestedSite) return;
     if (history.status === 'fulfilled') setRecords(history.value.data);
     setCheckInStatus(status.status === 'fulfilled' ? status.value?.data || null : null);
     setStatusError(status.status === 'rejected');
     setLoading(false);
-  }, [seasonID, canCheckIn]);
+  }, [seasonID, canCheckIn, selectedSite]);
 
   useEffect(() => {
     setRecords([]);
@@ -133,12 +141,14 @@ export default function MyTeamAttendancePage() {
     requestInProgress.current = true;
     setRegistering(true);
     const requestedSeason = seasonID;
+    const requestedSite = checkInStatus.siteID;
     try {
       const position = await getAccuratePosition(checkInStatus.maxAccuracy || 50);
       setDevicePosition({ latitude: position.coords.latitude, longitude: position.coords.longitude, accuracy: position.coords.accuracy });
-      if (currentSeason.current !== requestedSeason) return;
+      if (currentSeason.current !== requestedSeason || (currentSite.current !== null && currentSite.current !== requestedSite)) return;
       await api.post('/mentor-attendance/mine/entry', {
         seasonID: requestedSeason,
+        siteID: requestedSite,
         position: { latitude: position.coords.latitude, longitude: position.coords.longitude, accuracy: position.coords.accuracy, timestamp: position.timestamp },
       });
       setCheckInStatus(previous => previous ? { ...previous, alreadyCheckedIn: true } : null);
@@ -232,6 +242,11 @@ export default function MyTeamAttendancePage() {
           <div className={activeTab === 'hoy' ? 'space-y-5' : 'hidden'} role="tabpanel" aria-label="Hoy" aria-hidden={activeTab !== 'hoy'}>
           {canCheckIn && <section className="space-y-4 rounded-xl border border-violet-200 bg-white p-5 shadow-sm">
             <h2 className="font-semibold text-gray-800">Entrada de hoy</h2>
+            {checkInStatus && checkInStatus.sites.length > 1 && <label className="block text-sm font-medium text-gray-700">Sede
+              <select value={checkInStatus.siteID} disabled={registering} onChange={event => { setCheckInStatus(null); setSelectedSite(Number(event.target.value)); }} className="mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2">
+                {checkInStatus.sites.map(site => <option key={site.ID} value={site.ID}>{site.nombre}</option>)}
+              </select>
+            </label>}
             <p className="text-sm text-gray-500">La ubicación se carga al abrir esta pestaña y se usa para comprobar que estás en la sede.</p>
             {checkInStatus?.venue ? <OpenStreetMap venue={checkInStatus.venue} radius={checkInStatus.venue.radius} device={devicePosition} /> : <p className="rounded-lg bg-gray-50 p-4 text-sm text-gray-600">El mapa de la sede no está disponible porque falta configurar la ubicación de la sede.</p>}
             <div className="flex flex-wrap gap-3">

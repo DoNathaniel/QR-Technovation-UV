@@ -10,7 +10,7 @@ function authenticateToken(req, res, next) {
     // frontend handles 401 by clearing the stale session and returning to login.
     // Keep 403 for authenticated users who lack permission in checkRole.
     if (err) return res.status(401).json({ message: 'Token inválido o expirado' });
-    req.user = user;
+    req.user = req.authenticatedUser || user;
     next();
   });
 }

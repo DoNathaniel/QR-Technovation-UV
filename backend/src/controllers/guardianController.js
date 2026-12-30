@@ -2,6 +2,7 @@
 const { AppDataSource } = require('../database/data-source');
 const GuardianSchema = require('../entities/Guardian');
 const StudentSchema = require('../entities/Student');
+const { In } = require('typeorm');
 const { protect, serializeSensitive, revealGuardianData } = require('../services/sensitiveDataService');
 
 const guardianRepository = () => AppDataSource.getRepository(GuardianSchema);
@@ -39,7 +40,7 @@ function guardianValues(data) {
 async function getAll(req, res) {
   try {
     const seasonID = req.query.seasonID;
-    const where = seasonID ? { seasonID: parseInt(seasonID) } : {};
+    const where = { seasonID: seasonID ? parseInt(seasonID) : In(req.siteScope.seasonIDs), siteID: In(req.siteScope.visibleSiteIDs) };
     const guardians = await guardianRepository().find({ where });
     res.json(guardians.map(serializeGuardian));
   } catch (error) {
@@ -57,6 +58,7 @@ async function getById(req, res) {
     if (!guardian) {
       return res.status(404).json({ message: 'Apoderado no encontrado' });
     }
+    guardian.estudiantes = guardian.estudiantes.filter(student => student.siteID === guardian.siteID && student.seasonID === guardian.seasonID);
     res.json(serializeGuardian(guardian));
   } catch (error) {
     res.status(500).json({ message: 'Error al obtener apoderado', error: error.message });
@@ -71,7 +73,7 @@ async function getStudentsByGuardianId(req, res) {
       return res.status(400).json({ message: 'seasonID es requerido' });
     }
     // Busca estudiantes con el guardianID y la temporada indicada
-    const students = await studentRepository().find({ where: { guardianID: parseInt(id), seasonID: parseInt(seasonID) } });
+    const students = await studentRepository().find({ where: { guardianID: parseInt(id), seasonID: parseInt(seasonID), siteID: In(req.siteScope.visibleSiteIDs) } });
     res.json(students.map(serializeStudent));
   } catch (error) {
     res.status(500).json({ message: 'Error al obtener estudiantes hermanas', error: error.message });
@@ -80,7 +82,8 @@ async function getStudentsByGuardianId(req, res) {
 
 async function create(req, res) {
   try {
-    const guardian = guardianRepository().create(guardianValues(req.body));
+    const siteID = req.siteScope.selectedSiteID;
+    const guardian = guardianRepository().create({ ...guardianValues(req.body), siteID });
     const result = await guardianRepository().save(guardian);
     res.status(201).json(serializeGuardian(result));
   } catch (error) {
@@ -95,7 +98,8 @@ async function update(req, res) {
     if (!guardian) {
       return res.status(404).json({ message: 'Apoderado no encontrado' });
     }
-    Object.assign(guardian, guardianValues(req.body));
+    const { ID, siteID, seasonID, ...data } = req.body;
+    Object.assign(guardian, guardianValues(data));
     const result = await guardianRepository().save(guardian);
     res.json(serializeGuardian(result));
   } catch (error) {

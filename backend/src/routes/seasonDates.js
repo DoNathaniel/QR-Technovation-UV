@@ -85,10 +85,9 @@ router.post('/:seasonID/dates/bulk', authenticateToken, checkRole('superadmin'),
   }
 });
 
-router.delete('/:seasonID/dates/:id', async (req, res) => {
+router.delete('/:seasonID/dates/:id', authenticateToken, checkRole('superadmin'), async (req, res) => {
   try {
-    const { id } = req.params;
-    const result = await seasonDateRepository().delete(parseInt(id));
+    const result = await seasonDateRepository().delete({ ID: Number(req.params.id), seasonID: Number(req.params.seasonID) });
     res.json({ message: 'Fecha eliminada', result });
   } catch (error) {
     res.status(500).json({ message: 'Error al eliminar fecha', error: error.message });

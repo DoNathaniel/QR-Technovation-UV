@@ -12,7 +12,7 @@ type PreviewRow = {
 type Preview = { token: string; expiresInMinutes: number; total: number; valid: number; invalid: number; rows: PreviewRow[] };
 
 export default function StudentImportPage() {
-  const { user, currentSeasonId, temporadas } = useAuth();
+  const { user, currentSeasonId, temporadas, sites, currentSiteId } = useAuth();
   const navigate = useNavigate();
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -67,7 +67,7 @@ export default function StudentImportPage() {
       <section className="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
         <h1 className="text-2xl font-bold text-gray-800">Importar estudiantes</h1>
         <p className="text-gray-600 mt-2">Disponible solo para superadministración. Se leerá la hoja <strong>Confirmadas</strong> y podrás revisar cada registro antes de guardar.</p>
-        <div className="mt-4 rounded-lg bg-blue-50 text-blue-900 p-3 text-sm">Temporada de destino: <strong>{season?.nombre || 'No seleccionada'}</strong>. Esta acción no genera QR ni envía correos.</div>
+        <div className="mt-4 rounded-lg bg-blue-50 text-blue-900 p-3 text-sm">Temporada de destino: <strong>{season?.nombre || 'No seleccionada'}</strong>. Sede: <strong>{sites.find(site => site.ID === currentSiteId)?.nombre || 'No seleccionada'}</strong>. Esta acción no genera QR ni envía correos.</div>
         <div className="mt-5 flex flex-col sm:flex-row gap-3 sm:items-center">
           <input type="file" accept=".xlsx,.xls" onChange={selectFile} className="block w-full text-sm text-gray-600 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100" />
           <button disabled={!file || !currentSeasonId || loading} onClick={buildPreview} className="px-5 py-2.5 rounded-lg bg-blue-700 text-white disabled:opacity-50 whitespace-nowrap">{loading ? 'Leyendo…' : 'Verificar plantilla'}</button>

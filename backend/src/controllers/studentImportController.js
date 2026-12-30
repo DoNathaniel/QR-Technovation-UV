@@ -1,4 +1,5 @@
 'use strict';
+const SeasonSiteSchema = require('../entities/SeasonSite');
 
 const crypto = require('crypto');
 const XLSX = require('xlsx');
@@ -175,6 +176,8 @@ async function preview(req, res) {
     cleanupPreviews();
     const seasonID = Number(req.query.seasonID);
     if (!Number.isInteger(seasonID) || seasonID <= 0) return res.status(400).json({ message: 'seasonID es requerido.' });
+    if (!req.siteScope?.seasonIDs.includes(seasonID)) return res.status(403).json({ message: 'Sin acceso a esta temporada.' });
+    if (!await AppDataSource.getRepository(SeasonSiteSchema).findOne({ where: { seasonID, siteID: req.siteScope.selectedSiteID } })) return res.status(400).json({ message: 'La sede no está activa en esta temporada.' });
     if (!Buffer.isBuffer(req.body) || req.body.length === 0) return res.status(400).json({ message: 'Adjunta un archivo Excel válido.' });
     const season = await AppDataSource.getRepository(SeasonSchema).findOne({ where: { ID: seasonID } });
     if (!season) return res.status(400).json({ message: 'La temporada seleccionada no existe.' });
@@ -182,7 +185,7 @@ async function preview(req, res) {
     validateRows(rows);
     await validateDatabaseRows(rows, seasonID);
     const token = crypto.randomUUID();
-    previews.set(token, { userID: req.user.id, seasonID, rows, expiresAt: Date.now() + PREVIEW_TTL_MS });
+    previews.set(token, { userID: req.user.id, seasonID, siteID: req.siteScope.selectedSiteID, rows, expiresAt: Date.now() + PREVIEW_TTL_MS });
     const invalid = rows.filter((row) => row.errors.length > 0).length;
     res.json({ token, expiresInMinutes: 20, total: rows.length, valid: rows.length - invalid, invalid, rows: rows.map(publicRow) });
   } catch (error) {
@@ -194,10 +197,13 @@ async function commit(req, res) {
   const token = text(req.body?.token);
   const previewData = previews.get(token);
   if (!previewData || previewData.expiresAt < Date.now() || previewData.userID !== req.user.id) return res.status(400).json({ message: 'La vista previa expiró. Vuelve a cargar la plantilla.' });
+  if (!req.siteScope || req.siteScope.selectedSiteID !== previewData.siteID || !req.siteScope.seasonIDs.includes(previewData.seasonID)) return res.status(403).json({ message: 'La vista previa pertenece a otra sede o temporada.' });
   if (previewData.rows.some((row) => row.errors.length > 0)) return res.status(400).json({ message: 'Corrige los errores de la plantilla antes de importar.' });
 
   try {
     await AppDataSource.transaction(async (manager) => {
+      const siteID = previewData.siteID;
+      if (!await manager.getRepository(SeasonSiteSchema).findOne({ where: { seasonID: previewData.seasonID, siteID } })) throw new Error('La sede ya no está activa en esta temporada.');
       const studentRepo = manager.getRepository(StudentSchema);
       const guardianRepo = manager.getRepository(GuardianSchema);
       for (const row of previewData.rows) {
@@ -207,12 +213,12 @@ async function commit(req, res) {
         const guardianRut = protect(row.guardian.rut, 'rut');
         const guardian = await guardianRepo.save(guardianRepo.create({
           nombres: row.guardian.nombres, apellidos: row.guardian.apellidos, telefono: row.guardian.telefono,
-          seasonID: previewData.seasonID, email: null, emailEncrypted: guardianEmail.encrypted, emailHash: guardianEmail.hash,
+          seasonID: previewData.seasonID, siteID, email: null, emailEncrypted: guardianEmail.encrypted, emailHash: guardianEmail.hash,
           rut: null, rutEncrypted: guardianRut.encrypted, rutHash: guardianRut.hash,
         }));
         await studentRepo.save(studentRepo.create({
           nombres: row.nombres, apellidos: row.apellidos, fechaNac: row.fechaNac, categoria: row.categoria,
-          seasonID: previewData.seasonID, guardianID: guardian.ID, retiradoApoderado: row.retiroConApoderado,
+          seasonID: previewData.seasonID, siteID, guardianID: guardian.ID, retiradoApoderado: row.retiroConApoderado,
           email: null, emailEncrypted: studentEmail.encrypted, emailHash: studentEmail.hash,
           rut: null, rutEncrypted: studentRut.encrypted, rutHash: studentRut.hash,
           datosApoderado: protectGuardianData(row.guardian),

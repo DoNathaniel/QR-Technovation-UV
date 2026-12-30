@@ -2,6 +2,8 @@ const express = require('express');
 const router = express.Router();
 const { authenticateToken, checkRole } = require('../middleware');
 const teamController = require('../controllers/teamController');
+const { teamSiteScope } = require('../middleware/teamSiteScope');
+router.use(authenticateToken, teamSiteScope);
 
 // Asignación de estudiantes y mentores
 router.post('/assign-student', authenticateToken, checkRole('superadmin', 'admin'), teamController.assignStudent);

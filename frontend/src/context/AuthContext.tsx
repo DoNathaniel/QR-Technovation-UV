@@ -1,6 +1,7 @@
 import { createContext, useContext, useState, useEffect, type ReactNode } from 'react';
 import { authService } from '../services/auth';
-import type { AuthState, Season } from '../types';
+import type { AuthState, Season, Site } from '../types';
+import api from '../services/api';
 
 interface AuthContextType extends AuthState {
   login: (email: string, password: string) => Promise<void>;
@@ -8,6 +9,9 @@ interface AuthContextType extends AuthState {
   logout: () => void;
   setCurrentSeason: (seasonId: number) => void;
   temporadas: Season[];
+  sites: Site[];
+  currentSiteId: number | null;
+  setCurrentSite: (siteId: number) => void;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -28,6 +32,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return [];
     }
   });
+  const [sites, setSites] = useState<Site[]>([]);
+  const [currentSiteId, setCurrentSiteId] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!state.isAuthenticated || !state.currentSeasonId) { setSites([]); setCurrentSiteId(null); return; }
+    let cancelled = false;
+    setSites([]); setCurrentSiteId(null);
+    api.get<Site[]>('/sites/mine', { params: { seasonID: state.currentSeasonId } }).then(({ data }) => {
+      if (cancelled) return;
+      setSites(data);
+      const saved = Number(localStorage.getItem('currentSiteId'));
+      const selected = data.find(site => site.ID === saved)?.ID ?? data[0]?.ID ?? null;
+      setCurrentSiteId(selected);
+      if (selected !== null) localStorage.setItem('currentSiteId', String(selected));
+      else localStorage.removeItem('currentSiteId');
+    }).catch(() => { if (!cancelled) { setSites([]); setCurrentSiteId(null); } });
+    return () => { cancelled = true; };
+  }, [state.isAuthenticated, state.currentSeasonId]);
+
+  const setCurrentSite = (siteId: number) => {
+    if (!sites.some(site => site.ID === siteId)) return;
+    localStorage.setItem('currentSiteId', String(siteId));
+    setCurrentSiteId(siteId);
+    window.location.reload();
+  };
 
   const persistSeasons = (seasons: Season[]) => {
     setTemporadas(seasons);
@@ -119,7 +148,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ ...state, login, loginWithGoogle, logout, setCurrentSeason, temporadas }}>
+    <AuthContext.Provider value={{ ...state, login, loginWithGoogle, logout, setCurrentSeason, temporadas, sites, currentSiteId, setCurrentSite }}>
       {children}
     </AuthContext.Provider>
   );

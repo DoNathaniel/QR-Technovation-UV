@@ -91,7 +91,7 @@ async function list(req, res) {
   try {
     let teams;
     if (isAdmin(req)) {
-      teams = await teamRepository().find({ where: { seasonID }, order: { nombre: 'ASC' } });
+      teams = await teamRepository().find({ where: { seasonID, siteID: In(req.siteScope.visibleSiteIDs) }, order: { nombre: 'ASC' } });
     } else {
       const mentorID = Number(req.user?.id ?? req.user?.ID);
       if (!Number.isInteger(mentorID) || mentorID <= 0) return res.status(403).json({ message: 'No se pudo identificar la cuenta de mentor.' });
@@ -99,7 +99,7 @@ async function list(req, res) {
       // TeamMentor can be stale on older assignments, so scope by team season below.
       const assignments = await mentorRepository().find({ where: { mentorID } });
       const teamIDs = [...new Set(assignments.map((assignment) => assignment.teamID))];
-      teams = teamIDs.length ? await teamRepository().find({ where: { ID: In(teamIDs), seasonID }, order: { nombre: 'ASC' } }) : [];
+      teams = teamIDs.length ? await teamRepository().find({ where: { ID: In(teamIDs), seasonID, siteID: In(req.siteScope.visibleSiteIDs) }, order: { nombre: 'ASC' } }) : [];
     }
     if (!teams.length) return res.json([]);
     const seasonDates = await AppDataSource.getRepository(SeasonDateSchema).find({ where: { seasonID }, order: { fecha: 'ASC' } });

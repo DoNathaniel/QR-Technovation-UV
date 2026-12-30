@@ -86,7 +86,7 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
 }
 
 function AppLayout({ maintenanceEnabled, onMaintenanceChange }: { maintenanceEnabled: boolean; onMaintenanceChange: (enabled: boolean) => void }) {
-  const { user, logout, temporadas, currentSeasonId, setCurrentSeason } = useAuth();
+  const { user, logout, temporadas, currentSeasonId, setCurrentSeason, sites, currentSiteId, setCurrentSite } = useAuth();
   const navigate = useNavigate();
   const [showSeasonModal, setShowSeasonModal] = useState(false);
 
@@ -122,6 +122,11 @@ function AppLayout({ maintenanceEnabled, onMaintenanceChange }: { maintenanceEna
 
           {/* User Menu */}
           <div className="flex items-center gap-3">
+            {sites.length > 0 && <label className="text-xs text-white">Sede
+              <select value={currentSiteId ?? ''} onChange={event => setCurrentSite(Number(event.target.value))} className="ml-2 rounded border border-white/30 bg-[#1e3a5f] px-2 py-1 text-sm text-white" aria-label="Sede de trabajo">
+                {sites.map(site => <option key={site.ID} value={site.ID}>{site.nombre}</option>)}
+              </select>
+            </label>}
             {temporadas.length > 1 && currentSeason && (
               <button
                 onClick={() => setShowSeasonModal(true)}

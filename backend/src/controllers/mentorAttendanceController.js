@@ -7,8 +7,11 @@ const { reveal, serializeSensitive } = require('../services/sensitiveDataService
 const { buildMentorAttendanceEmail } = require('../services/emailService');
 const { enqueueEmail } = require('../services/emailQueueService');
 const SeasonSchema = require('../entities/Season');
+const UserSiteSchema = require('../entities/UserSite');
+const SeasonSiteSchema = require('../entities/SeasonSite');
 const { readGeofence, validatePosition } = require('../utils/mentorCheckIn');
 const { userHasSeasonAccess, normalizeSeasonIds } = require('../utils/seasonAccess');
+const { In } = require('typeorm');
 
 const attendanceRepository = () => AppDataSource.getRepository(MentorAttendanceSchema);
 const userRepository = () => AppDataSource.getRepository(UserSchema);
@@ -74,6 +77,9 @@ async function registerFromQR(req, res) {
     if (!mentor || !['voluntario', 'admin'].includes(mentor.rol)) {
       return res.status(404).json({ message: 'Integrante del equipo no encontrado' });
     }
+    if (!userHasSeasonAccess(mentor, seasonID) || !await AppDataSource.getRepository(UserSiteSchema).findOne({ where: { userID: mentorID, siteID: req.siteScope.selectedSiteID } })) {
+      return res.status(403).json({ message: 'El integrante no está asignado a esta sede y temporada.' });
+    }
     if (!scannedBy) {
       return res.status(401).json({ message: 'Usuario que registra la asistencia no encontrado' });
     }
@@ -91,7 +97,7 @@ async function registerFromQR(req, res) {
       const tipo = lastAttendance?.tipo === 'entrada' ? 'salida' : 'entrada';
       return repository.save(repository.create({
         tipo, fecha, hora, seasonID, seasonDateID: seasonDate?.ID || null, esFechaPlanificada,
-        mentorID, scannedByUserID: scannedBy.ID, metodo: 'qr',
+        mentorID, scannedByUserID: scannedBy.ID, metodo: 'qr', siteID: req.siteScope.selectedSiteID,
       }));
     });
     const { tipo } = attendance;
@@ -144,7 +150,7 @@ async function getByDate(req, res) {
       return res.status(400).json({ message: 'Debes seleccionar una temporada para consultar la asistencia' });
     }
     const attendances = await attendanceRepository().find({
-      where: { fecha: date, seasonID: normalizedSeasonID },
+      where: { fecha: date, seasonID: normalizedSeasonID, siteID: In(req.siteScope.visibleSiteIDs), mentorID: In(req.siteScope.visibleUserIDs) },
       relations: ['mentor', 'scannedBy'],
       order: { createdAt: 'DESC' },
     });
@@ -161,7 +167,7 @@ async function getMine(req, res) {
       return res.status(400).json({ message: 'Debes seleccionar una temporada para consultar tus registros' });
     }
     const attendances = await attendanceRepository().find({
-      where: { mentorID: req.user.id, seasonID },
+      where: { mentorID: req.user.id, seasonID, siteID: In(req.siteScope.visibleSiteIDs) },
       relations: ['scannedBy'],
       order: { fecha: 'DESC', createdAt: 'DESC' },
     });
@@ -182,9 +188,9 @@ async function getDashboard(req, res) {
     }
 
     const [allUsers, attendances] = await Promise.all([
-      userRepository().find({ select: ['ID', 'nombre', 'apellido', 'rol', 'temporadas'] }),
+      userRepository().find({ where: { ID: In(req.siteScope.visibleUserIDs) }, select: ['ID', 'nombre', 'apellido', 'rol', 'temporadas'] }),
       attendanceRepository().find({
-        where: isGlobal ? { fecha: date } : { fecha: date, seasonID: normalizedSeasonID },
+        where: { fecha: date, seasonID: isGlobal ? In(req.siteScope.seasonIDs) : normalizedSeasonID, siteID: In(req.siteScope.visibleSiteIDs), mentorID: In(req.siteScope.visibleUserIDs) },
         relations: ['mentor', 'scannedBy'],
         order: { createdAt: 'DESC' },
       }),
@@ -215,10 +221,10 @@ async function getSeasonDashboard(req, res) {
     }
 
     const [allUsers, configuredDates, attendances] = await Promise.all([
-      userRepository().find({ select: ['ID', 'nombre', 'apellido', 'rol', 'temporadas'] }),
+      userRepository().find({ where: { ID: In(req.siteScope.visibleUserIDs) }, select: ['ID', 'nombre', 'apellido', 'rol', 'temporadas'] }),
       seasonDateRepository().find({ where: { seasonID } }),
       attendanceRepository().find({
-        where: { seasonID },
+        where: { seasonID, siteID: In(req.siteScope.visibleSiteIDs), mentorID: In(req.siteScope.visibleUserIDs) },
         relations: ['scannedBy'],
         order: { fecha: 'DESC', hora: 'ASC', ID: 'ASC' },
       }),
@@ -265,18 +271,37 @@ async function checkInContext(req, res, seasonValue) {
   if (!season?.activa) {
     res.status(400).json({ message: 'La temporada no está activa.' }); return null;
   }
-  return { mentor, seasonID, ...localDateAndTime() };
+  const [assignments, activeSites] = await Promise.all([
+    AppDataSource.getRepository(UserSiteSchema).find({ where: { userID: mentor.ID }, relations: ['site'] }),
+    AppDataSource.getRepository(SeasonSiteSchema).find({ where: { seasonID } }),
+  ]);
+  const activeIDs = new Set(activeSites.map(entry => entry.siteID));
+  const sites = assignments.map(entry => entry.site).filter(site => site && activeIDs.has(site.ID));
+  const requested = req.method === 'GET' ? req.query.siteID : req.body?.siteID;
+  const site = requested == null || requested === '' ? sites[0] : sites.find(item => item.ID === Number(requested));
+  if (!site) {
+    res.status(403).json({ message: 'No tienes una sede asignada y activa para esta temporada.' }); return null;
+  }
+  return { mentor, seasonID, sites, site, ...localDateAndTime() };
+}
+
+function siteGeofence(site) {
+  if (site.code === 'casa_central') return readGeofence();
+  if (site.code === 'san_felipe') return readGeofence(process.env, 'MENTOR_CHECKIN_SAN_FELIPE');
+  return null;
 }
 
 async function getCheckInStatus(req, res) {
   try {
     const context = await checkInContext(req, res, req.query.seasonID);
     if (!context) return;
-    const { mentor, seasonID, fecha } = context;
+    const { mentor, seasonID, fecha, sites, site } = context;
     const existing = await attendanceRepository().findOne({ where: { mentorID: mentor.ID, seasonID, fecha, tipo: 'entrada' } });
-    const geofence = readGeofence();
+    const geofence = siteGeofence(site);
     res.json({
       fecha,
+      sites: sites.map(({ ID, nombre }) => ({ ID, nombre })),
+      siteID: site.ID,
       alreadyCheckedIn: Boolean(existing),
       configured: Boolean(geofence),
       maxAccuracy: geofence?.maxAccuracy ?? null,
@@ -293,7 +318,7 @@ async function registerMyEntry(req, res) {
     const context = await checkInContext(req, res, req.body?.seasonID);
     if (!context) return;
     const { mentor, seasonID, fecha, hora } = context;
-    const validation = validatePosition(req.body?.position, readGeofence());
+    const validation = validatePosition(req.body?.position, siteGeofence(context.site));
     if (!validation.ok) return res.status(400).json({ message: validation.message });
     const attendance = await AppDataSource.transaction(async manager => {
       await manager.getRepository(UserSchema).findOne({ where: { ID: mentor.ID }, lock: { mode: 'pessimistic_write' } });
@@ -302,7 +327,7 @@ async function registerMyEntry(req, res) {
       const seasonDate = await manager.getRepository(SeasonDateSchema).findOne({ where: { seasonID, fecha } });
       return repository.save(repository.create({
         tipo: 'entrada', fecha, hora, seasonID, mentorID: mentor.ID, scannedByUserID: mentor.ID,
-        seasonDateID: seasonDate?.ID || null, esFechaPlanificada: Boolean(seasonDate?.activa), metodo: 'ubicacion',
+        seasonDateID: seasonDate?.ID || null, esFechaPlanificada: Boolean(seasonDate?.activa), metodo: 'ubicacion', siteID: context.site.ID,
       }));
     });
     if (!attendance) return res.status(409).json({ message: 'Ya registraste tu entrada hoy.' });

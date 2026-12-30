@@ -4,6 +4,10 @@ const jwt = require('jsonwebtoken');
 const { AppDataSource } = require('../database/data-source');
 const UserSchema = require('../entities/User');
 const SeasonSchema = require('../entities/Season');
+const UserSiteSchema = require('../entities/UserSite');
+const SiteSchema = require('../entities/Site');
+const { replaceUserSites } = require('../services/siteAssignmentService');
+const { disconnectSiteSessions } = require('../utils/socketAccess');
 const {
   normalizeSeasonIds,
   normalizeUserSeasons,
@@ -58,9 +62,41 @@ async function getAll(req, res) {
         })
       : users;
 
-    res.json(filteredUsers.map((user) => normalizeUserSeasons(serializeUser(user))));
+    const assignments = await AppDataSource.getRepository(UserSiteSchema).find();
+    res.json(filteredUsers.filter(user => assignments.some(item => item.userID === user.ID && req.siteScope.visibleSiteIDs.includes(item.siteID)))
+      .filter(user => req.user.rol === 'superadmin' || normalizeSeasonIds(user.temporadas).some(id => req.siteScope.seasonIDs.includes(id)))
+      .map((user) => ({ ...normalizeUserSeasons(serializeUser(user)), siteIDs: assignments.filter(item => item.userID === user.ID && req.siteScope.visibleSiteIDs.includes(item.siteID)).map(item => item.siteID) })));
   } catch (error) {
     res.status(500).json({ message: 'Error al obtener usuarios', error: error.message });
+  }
+}
+
+async function manageableSites(req) {
+  const all = await AppDataSource.getRepository(SiteSchema).find({ order: { ID: 'ASC' } });
+  return all.filter(site => req.siteScope.visibleSiteIDs.includes(site.ID));
+}
+
+async function listManageableSites(req, res) {
+  try { res.json(await manageableSites(req)); }
+  catch { res.status(500).json({ message: 'No fue posible obtener las sedes.' }); }
+}
+
+async function setUserSites(req, res) {
+  try {
+    const targetID = Number(req.params.id);
+    const target = await userRepository().findOne({ where: { ID: targetID } });
+    if (!target) return res.status(404).json({ message: 'Usuario no encontrado.' });
+    if (req.user.rol !== 'superadmin' && target.rol === 'superadmin') return res.status(403).json({ message: 'No puedes modificar las sedes de un superadministrador.' });
+    const allowed = new Set((await manageableSites(req)).map(site => site.ID));
+    const existing = await AppDataSource.getRepository(UserSiteSchema).find({ where: { userID: targetID } });
+    if (req.user.rol !== 'superadmin' && existing.some(item => !allowed.has(item.siteID))) return res.status(403).json({ message: 'No puedes modificar las sedes de este usuario.' });
+    if (!Array.isArray(req.body?.siteIDs) || req.body.siteIDs.some(id => !allowed.has(Number(id)))) return res.status(403).json({ message: 'No tienes permiso para asignar alguna de las sedes seleccionadas.' });
+    const siteIDs = await AppDataSource.transaction(manager => replaceUserSites(manager, targetID, req.body.siteIDs));
+    await disconnectSiteSessions(req.io, targetID);
+    return res.json({ siteIDs });
+  } catch (error) {
+    if (/seleccionar|no existe/i.test(error.message)) return res.status(400).json({ message: error.message });
+    return res.status(500).json({ message: 'No fue posible guardar las sedes.' });
   }
 }
 
@@ -70,7 +106,7 @@ async function create(req, res) {
     const token = authHeader?.replace('Bearer ', '');
     const decoded = token ? jwt.verify(token, process.env.JWT_SECRET || 'secret_key') : null;
     
-    const { password, rol, temporadas, email, ...rest } = req.body;
+    const { password, rol, temporadas, email, siteIDs, ...rest } = req.body;
     
     if (decoded?.rol !== 'superadmin' && rol === 'superadmin') {
       return res.status(403).json({ message: 'No tienes permiso para crear superadmin' });
@@ -81,14 +117,23 @@ async function create(req, res) {
     }
     
     const hashedPassword = await bcrypt.hash(password, 10);
-    const user = userRepository().create({
-      ...rest,
-      ...userEmailValues(email),
-      password: hashedPassword,
-      rol: rol || 'voluntario',
-      temporadas: normalizeSeasonIds(temporadas),
+    if (siteIDs !== undefined) {
+      const allowed = new Set((await manageableSites(req)).map(site => site.ID));
+      if (!Array.isArray(siteIDs) || !siteIDs.length || siteIDs.some(id => !allowed.has(Number(id)))) return res.status(403).json({ message: 'Selecciona sedes que puedas asignar.' });
+    }
+    const result = await AppDataSource.transaction(async manager => {
+      const assignedSites = siteIDs === undefined ? [req.siteScope.selectedSiteID] : siteIDs;
+      const repo = manager.getRepository(UserSchema);
+      const user = await repo.save(repo.create({
+        ...rest,
+        ...userEmailValues(email),
+        password: hashedPassword,
+        rol: rol || 'voluntario',
+        temporadas: normalizeSeasonIds(temporadas),
+      }));
+      await replaceUserSites(manager, user.ID, assignedSites);
+      return user;
     });
-    const result = await userRepository().save(user);
     delete result.password;
     res.status(201).json(normalizeUserSeasons(serializeUser(result)));
   } catch (error) {
@@ -108,7 +153,13 @@ async function update(req, res) {
     const token = authHeader?.replace('Bearer ', '');
     const decoded = token ? jwt.verify(token, process.env.JWT_SECRET || 'secret_key') : null;
     
-    const { password, rol, temporadas, email, ...rest } = req.body;
+    const { password, rol, temporadas, email, siteIDs, ...rest } = req.body;
+    if (siteIDs !== undefined) {
+      if (req.user.rol !== 'superadmin' && user.rol === 'superadmin') return res.status(403).json({ message: 'No puedes modificar las sedes de un superadministrador.' });
+      const allowed = new Set((await manageableSites(req)).map(site => site.ID));
+      const currentSites = await AppDataSource.getRepository(UserSiteSchema).find({ where: { userID: user.ID } });
+      if (!Array.isArray(siteIDs) || !siteIDs.length || siteIDs.some(id => !allowed.has(Number(id))) || currentSites.some(site => !allowed.has(site.siteID))) return res.status(403).json({ message: 'No tienes permiso para modificar estas sedes.' });
+    }
     
     if (rol && rol !== user.rol) {
       if (decoded?.rol !== 'superadmin') {
@@ -128,7 +179,12 @@ async function update(req, res) {
     }
     Object.assign(user, rest);
     if (email !== undefined) Object.assign(user, userEmailValues(email));
-    const result = await userRepository().save(user);
+    const result = await AppDataSource.transaction(async manager => {
+      const saved = await manager.getRepository(UserSchema).save(user);
+      if (siteIDs !== undefined) await replaceUserSites(manager, saved.ID, siteIDs);
+      return saved;
+    });
+    if (siteIDs !== undefined || temporadas !== undefined || rol !== undefined) await disconnectSiteSessions(req.io, result.ID);
     delete result.password;
     res.json(normalizeUserSeasons(serializeUser(result)));
   } catch (error) {
@@ -242,4 +298,4 @@ async function getOwnQR(req, res) {
   }
 }
 
-module.exports = { getAll, create, update, remove, generateMentorQRForUser, resendMentorQR, getOwnQR };
+module.exports = { getAll, create, update, remove, generateMentorQRForUser, resendMentorQR, getOwnQR, listManageableSites, setUserSites };

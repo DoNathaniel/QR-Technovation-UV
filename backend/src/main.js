@@ -10,10 +10,13 @@ const { AppDataSource } = require('./database/data-source');
 const { startEmailQueueWorker, stopEmailQueueWorker } = require('./services/emailQueueService');
 const { startChecklistRunWorker, stopChecklistRunWorker } = require('./services/teamChecklistRunService');
 const { maintenanceGate } = require('./middleware');
+const { installSocketAccess } = require('./utils/socketAccess');
+const { createSiteSafetyGate } = require('./utils/siteSafetyGate');
 
 // ROUTES
 const authRoutes = require('./routes/auth');
 const seasonRoutes = require('./routes/seasons');
+const sitesRoutes = require('./routes/sites');
 const seasonDatesRoutes = require('./routes/seasonDates');
 const userRoutes = require('./routes/users');
 const guardianRoutes = require('./routes/guardians');
@@ -65,7 +68,9 @@ app.get('/health', (req, res) => {
 });
 
 app.use(maintenanceGate);
+app.use('/api', createSiteSafetyGate(AppDataSource));
 app.use('/api/seasons', seasonRoutes);
+app.use('/api/sites', sitesRoutes);
 app.use('/api/seasons', seasonDatesRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/guardians', guardianRoutes);
@@ -79,18 +84,7 @@ app.use('/api/mentor-attendance', mentorAttendanceRoutes);
 app.use('/api/notification-preferences', notificationPreferencesRoutes);
 app.use('/api/admin/mail-audit', mailAuditRoutes);
 
-io.on('connection', (socket) => {
-  console.log('Client connected:', socket.id);
-
-  socket.on('join-season', (seasonId) => {
-    socket.join(`season:${seasonId}`);
-    console.log(`Socket ${socket.id} joined season:${seasonId}`);
-  });
-
-  socket.on('disconnect', () => {
-    console.log('Client disconnected:', socket.id);
-  });
-});
+installSocketAccess(io, AppDataSource);
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.APP_URL;

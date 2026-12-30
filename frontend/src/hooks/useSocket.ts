@@ -1,6 +1,7 @@
 import { useEffect, useRef, useCallback, useState } from 'react';
 import { io, type Socket } from 'socket.io-client';
 import { SOCKET_URL } from '../config';
+import { authService } from '../services/auth';
 
 /**
  * Hook that manages a Socket.io connection.
@@ -27,17 +28,20 @@ export function useSocket(seasonId: number | null) {
 
     const socket = io(SOCKET_URL, {
       transports: ['websocket', 'polling'],
+      auth: { token: authService.getToken() },
     });
 
     socket.on('connect', () => {
       console.log('[socket] connected:', socket.id);
-      setConnected(true);
-      socket.emit('join-season', seasonId);
+      socket.emit('join-season', { seasonID: seasonId, siteID: Number(localStorage.getItem('currentSiteId')) || null }, (result: { ok: boolean }) => {
+        setConnected(result?.ok === true);
+      });
     });
 
     socket.on('disconnect', (reason) => {
       console.log('[socket] disconnected:', reason);
       setConnected(false);
+      if (reason === 'io server disconnect') socket.connect();
     });
 
     socket.on('connect_error', () => {

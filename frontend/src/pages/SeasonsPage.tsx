@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import api from '../services/api';
 import { colors } from '../config';
+import { toast } from '../App';
 
 interface Season {
   ID: number;
@@ -10,6 +11,7 @@ interface Season {
   fechaFin: string;
   activa: boolean;
   learningPathFile?: string | null;
+  siteIDs: number[];
 }
 
 interface LearningPathOption {
@@ -32,11 +34,14 @@ export default function SeasonsPage() {
     fechaInicio: '',
     fechaFin: '',
     learningPathFile: '',
+    siteIDs: [] as number[],
   });
+  const [sites, setSites] = useState<{ ID: number; nombre: string; code: string }[]>([]);
   const [learningPaths, setLearningPaths] = useState<LearningPathOption[]>([]);
 
   useEffect(() => {
     loadSeasons();
+    api.get('/users/sites').then(res => setSites(res.data)).catch(() => toast.error('No fue posible cargar las sedes.'));
     api.get('/seasons/learning-paths').then((res) => setLearningPaths(res.data)).catch((error) => console.error('Error loading learning paths:', error));
   }, []);
 
@@ -63,9 +68,10 @@ export default function SeasonsPage() {
       loadSeasons();
       setShowForm(false);
       setEditingSeason(null);
-      setFormData({ nombre: '', fechaInicio: '', fechaFin: '', learningPathFile: '' });
-    } catch (error) {
+      setFormData({ nombre: '', fechaInicio: '', fechaFin: '', learningPathFile: '', siteIDs: [] });
+    } catch (error: any) {
       console.error('Error saving season:', error);
+      toast.error(error.response?.data?.message || 'No se pudo guardar la temporada.');
     } finally {
       setSubmitting(false);
     }
@@ -78,6 +84,7 @@ export default function SeasonsPage() {
       fechaInicio: season.fechaInicio,
       fechaFin: season.fechaFin,
       learningPathFile: season.learningPathFile || '',
+      siteIDs: season.siteIDs || [],
     });
     setShowForm(true);
   };
@@ -113,7 +120,7 @@ export default function SeasonsPage() {
           onClick={() => {
             setShowForm(true);
             setEditingSeason(null);
-            setFormData({ nombre: '', fechaInicio: '', fechaFin: '', learningPathFile: '' });
+            setFormData({ nombre: '', fechaInicio: '', fechaFin: '', learningPathFile: '', siteIDs: sites.filter(site => site.code === 'casa_central').map(site => site.ID) });
           }}
           className="px-4 py-2 rounded text-white text-sm"
           style={{ backgroundColor: colors.primary }}
@@ -128,6 +135,15 @@ export default function SeasonsPage() {
             {editingSeason ? 'Editar Temporada' : 'Nueva Temporada'}
           </h2>
           <form onSubmit={handleSubmit} className="space-y-4">
+            <fieldset className="rounded-lg border border-gray-200 p-3">
+              <legend className="px-1 text-sm font-medium text-text">Sedes participantes</legend>
+              <div className="flex flex-wrap gap-4">
+                {sites.map(site => <label key={site.ID} className="flex items-center gap-2 text-sm">
+                  <input type="checkbox" checked={formData.siteIDs.includes(site.ID)} onChange={() => setFormData(prev => ({ ...prev, siteIDs: prev.siteIDs.includes(site.ID) ? prev.siteIDs.filter(id => id !== site.ID) : [...prev.siteIDs, site.ID] }))} />
+                  {site.nombre}
+                </label>)}
+              </div>
+            </fieldset>
             <div>
               <label className="block text-sm font-medium text-text mb-1">Nombre</label>
               <input

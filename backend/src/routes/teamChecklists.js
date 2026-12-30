@@ -2,9 +2,10 @@
 const express = require('express');
 const { authenticateToken, checkRole } = require('../middleware');
 const controller = require('../controllers/teamChecklistController');
+const { checklistSiteScope } = require('../middleware/checklistSiteScope');
 
 const router = express.Router();
-router.use(authenticateToken);
+router.use(authenticateToken, checklistSiteScope);
 router.get('/', checkRole('superadmin', 'admin', 'voluntario'), controller.list);
 router.post('/verify-all', checkRole('superadmin', 'admin'), controller.verifyAll);
 router.get('/runs/overview', checkRole('superadmin', 'admin'), controller.getRunOverview);

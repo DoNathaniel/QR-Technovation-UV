@@ -2,8 +2,10 @@
 const express = require('express');
 const studentController = require('../controllers/studentController');
 const { authenticateToken, checkRole } = require('../middleware');
+const { studentSiteScope } = require('../middleware/studentSiteScope');
 
 const router = express.Router();
+router.use(authenticateToken, studentSiteScope);
 
 router.get('/', authenticateToken, checkRole('superadmin', 'admin', 'voluntario'), studentController.getAll);
 router.get('/:id/qr', authenticateToken, checkRole('superadmin', 'admin', 'voluntario'), studentController.getQR);

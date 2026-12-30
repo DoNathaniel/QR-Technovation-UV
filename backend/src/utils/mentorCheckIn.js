@@ -1,7 +1,8 @@
 "use strict";
 
-function readGeofence(env = process.env) {
-  const values = [env.MENTOR_CHECKIN_LATITUDE, env.MENTOR_CHECKIN_LONGITUDE, env.MENTOR_CHECKIN_RADIUS_METERS, env.MENTOR_CHECKIN_MAX_ACCURACY_METERS];
+function readGeofence(env = process.env, prefix = 'MENTOR_CHECKIN') {
+  const values = ['LATITUDE', 'LONGITUDE', 'RADIUS_METERS', 'MAX_ACCURACY_METERS']
+    .map(key => env[`${prefix}_${key}`]);
   if (values.some(v => typeof v !== 'string' || !v.trim())) return null;
   const [latitude, longitude, radius, maxAccuracy] = values.map(Number);
   if (![latitude, longitude, radius, maxAccuracy].every(Number.isFinite) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180 || radius <= 0 || maxAccuracy <= 0) return null;

@@ -5,6 +5,7 @@ const { generateQR } = require('../services/qrService');
 const { buildQREmail } = require('../services/emailService');
 const { enqueueEmail } = require('../services/emailQueueService');
 const GuardianSchema = require('../entities/Guardian');
+const { In } = require('typeorm');
 const { blindIndex, protect, reveal, serializeSensitive, protectGuardianData, revealGuardianData } = require('../services/sensitiveDataService');
 
 const studentRepository = () => AppDataSource.getRepository(StudentSchema);
@@ -26,6 +27,10 @@ function studentValues(data, rut) {
   const protectedRut = protect(rut, 'rut');
   const values = { ...data };
   delete values.email;
+  delete values.ID;
+  delete values.siteID;
+  delete values.seasonID;
+  delete values.guardianID;
   return {
     ...values,
     email: null,
@@ -59,7 +64,7 @@ async function getAll(req, res) {
     const seasonID = req.query.seasonID;
     const categoria = req.query.categoria;
     
-    const where = {};
+    const where = { siteID: In(req.siteScope.visibleSiteIDs), seasonID: In(req.siteScope.seasonIDs) };
     if (seasonID) where.seasonID = parseInt(seasonID);
     if (categoria) where.categoria = categoria;
 
@@ -120,6 +125,7 @@ async function create(req, res) {
     if (!season) {
       return res.status(400).json({ message: 'Temporada no encontrada con ID: ' + seasonID });
     }
+    const siteID = req.siteScope.selectedSiteID;
     
     let guardianID = req.body.guardianID;
     let guardian_email = null;
@@ -134,7 +140,7 @@ async function create(req, res) {
       }
       
       if (!guardian) {
-        guardian = guardianRepo.create(guardianValues(datosApoderado, req.body.seasonID));
+        guardian = guardianRepo.create({ ...guardianValues(datosApoderado, req.body.seasonID), siteID });
         guardian = await guardianRepo.save(guardian);
       } else {
         guardian_email = reveal(guardian, 'email');
@@ -151,10 +157,17 @@ async function create(req, res) {
         guardian_email = reveal(guardian, 'email');
       }
     }
+    if (guardianID) {
+      const guardian = await guardianRepository().findOne({ where: { ID: Number(guardianID) } });
+      if (!guardian || Number(guardian.seasonID) !== Number(seasonID) || guardian.siteID !== siteID) {
+        return res.status(400).json({ message: 'El apoderado debe pertenecer a la misma temporada y sede.' });
+      }
+    }
     
     const student = studentRepository().create({
       ...studentValues(studentData, rut),
       seasonID: parseInt(seasonID),
+      siteID,
       guardianID,
       datosApoderado: datosApoderado && datosApoderado.nombres ? protectGuardianData(datosApoderado) : null,
     });
@@ -208,7 +221,7 @@ async function create(req, res) {
 async function update(req, res) {
   try {
     const { id } = req.params;
-    const { datosApoderado, seasonID, rut, retiradoPrograma, retiradoPorUserID, retiradoEn, ...studentData } = req.body;
+    const { datosApoderado, seasonID, rut, siteID: ignoredSiteID, retiradoPrograma, retiradoPorUserID, retiradoEn, ...studentData } = req.body;
     
     if (!seasonID) {
       return res.status(400).json({ message: 'seasonID es requerido' });
@@ -238,6 +251,7 @@ async function update(req, res) {
     if (!student) {
       return res.status(404).json({ message: 'Estudiante no encontrado' });
     }
+    if (Number(student.seasonID) !== Number(seasonID)) return res.status(400).json({ message: 'No se puede cambiar la temporada de una estudiante.' });
     
     let guardianID = req.body.guardianID;
     
@@ -251,11 +265,17 @@ async function update(req, res) {
       }
       
       if (!guardian) {
-        guardian = guardianRepo.create(guardianValues(datosApoderado, req.body.seasonID));
+        guardian = guardianRepo.create({ ...guardianValues(datosApoderado, req.body.seasonID), siteID: student.siteID });
         guardian = await guardianRepo.save(guardian);
       }
       
       guardianID = guardian.ID;
+    }
+    if (guardianID) {
+      const guardian = await guardianRepository().findOne({ where: { ID: Number(guardianID) } });
+      if (!guardian || Number(guardian.seasonID) !== Number(seasonID) || guardian.siteID !== student.siteID) {
+        return res.status(400).json({ message: 'El apoderado debe pertenecer a la misma temporada y sede.' });
+      }
     }
     
     Object.assign(student, studentValues(studentData, rut), {

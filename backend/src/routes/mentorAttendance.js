@@ -2,10 +2,11 @@
 const express = require('express');
 const { authenticateToken, checkRole } = require('../middleware');
 const controller = require('../controllers/mentorAttendanceController');
+const { mentorAttendanceSiteScope } = require('../middleware/mentorAttendanceSiteScope');
 
 const router = express.Router();
 
-router.use(authenticateToken);
+router.use(authenticateToken, mentorAttendanceSiteScope);
 router.get('/mine', controller.getMine);
 router.get('/mine/status', controller.getCheckInStatus);
 router.post('/mine/entry', controller.registerMyEntry);

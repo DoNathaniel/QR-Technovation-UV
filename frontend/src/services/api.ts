@@ -16,6 +16,8 @@ api.interceptors.request.use(
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
     }
+    const siteId = localStorage.getItem('currentSiteId');
+    if (siteId) config.headers['X-Site-ID'] = siteId;
     return config;
   },
   (error) => {
